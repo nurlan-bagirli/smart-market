@@ -77,7 +77,7 @@ export default function Home() {
       else setNotice("Ailə dəvəti qəbul edildi. Ortaq siyahıya xoş gəldin!");
     }
     await loadWorkspace(signedInUser.id);
-  }, [supabase, loadWorkspace, handleSignedInUser]);
+  }, [supabase, loadWorkspace]);
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
@@ -92,11 +92,11 @@ export default function Home() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const u = session?.user ? { id: session.user.id, email: session.user.email ?? undefined } : null;
       setUser(u);
-      if (u) void loadWorkspace(u.id);
+      if (u) void handleSignedInUser(u);
       else { setHousehold(null); setList(null); setItems([]); }
     });
     return () => { alive = false; listener.subscription.unsubscribe(); };
-  }, [supabase, loadWorkspace]);
+  }, [supabase, loadWorkspace, handleSignedInUser]);
 
   useEffect(() => {
     if (!supabase || !list?.id) return;
