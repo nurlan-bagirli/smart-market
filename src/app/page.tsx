@@ -90,7 +90,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!supabase || !list?.id) return;
-    const channel = supabase.channel("shopping-list-" + list.id).on("postgres_changes", { event: "*", schema: "public", table: "shopping_list_items", filter: "list_id=eq." + list.id }, () => {
+    const channel = supabase.channel("shopping-list-" + list.id).on("postgres_changes", { event: "*", schema: "smart_market", table: "shopping_list_items", filter: "list_id=eq." + list.id }, () => {
       void supabase.from("shopping_list_items").select("id, name, quantity, unit, is_purchased, created_at").eq("list_id", list.id).order("created_at", { ascending: false })
         .then((result: { data: ShoppingItem[] | null }) => setItems((result.data ?? []) as ShoppingItem[]));
     }).subscribe();
