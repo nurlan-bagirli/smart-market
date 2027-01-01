@@ -1,0 +1,236 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, CircleHelp, LogOut, Plus, Search, ShoppingBasket, Sparkles, Trash2, X } from "lucide-react";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+
+type User = { id: string; email?: string };
+type Household = { id: string; name: string };
+type ShoppingList = { id: string; household_id: string; title: string };
+type ShoppingItem = { id: string; name: string; quantity: number; unit: string; is_purchased: boolean; created_at: string };
+
+const configured = isSupabaseConfigured();
+
+export default function Home() {
+  const supabase = useMemo(() => configured ? createClient() : null, []);
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [notice, setNotice] = useState("");
+  const [household, setHousehold] = useState<Household | null>(null);
+  const [householdName, setHouseholdName] = useState("Bizim ailə");
+  const [list, setList] = useState<ShoppingList | null>(null);
+  const [items, setItems] = useState<ShoppingItem[]>([]);
+  const [draft, setDraft] = useState("");
+  const [quantity, setQuantity] = useState("1");
+  const [unit, setUnit] = useState("ədəd");
+  const [filter, setFilter] = useState<"all" | "active" | "done">("all");
+  const [search, setSearch] = useState("");
+
+  const loadWorkspace = useCallback(async (userId: string) => {
+    if (!supabase) return;
+    setBusy(true);
+    const { data: membership, error: memberError } = await supabase
+      .from("household_members")
+      .select("household_id, households(id, name)")
+      .eq("user_id", userId).limit(1).maybeSingle();
+
+    if (memberError) { setNotice(memberError.message); setBusy(false); return; }
+    const home = membership?.households as unknown as Household | null;
+    if (!home) { setHousehold(null); setList(null); setItems([]); setBusy(false); return; }
+    setHousehold(home);
+
+    const { data: activeList, error: listError } = await supabase
+      .from("shopping_lists").select("id, household_id, title")
+      .eq("household_id", home.id).eq("is_active", true)
+      .order("created_at", { ascending: true }).limit(1).maybeSingle();
+    if (listError) { setNotice(listError.message); setBusy(false); return; }
+
+    let currentList = activeList as ShoppingList | null;
+    if (!currentList) {
+      const { data, error } = await supabase.from("shopping_lists")
+        .insert({ household_id: home.id, title: "Alış-veriş siyahısı", created_by: userId })
+        .select("id, household_id, title").single();
+      if (error) { setNotice(error.message); setBusy(false); return; }
+      currentList = data as ShoppingList;
+    }
+    setList(currentList);
+    const { data: rows, error: itemError } = await supabase.from("shopping_list_items")
+      .select("id, name, quantity, unit, is_purchased, created_at")
+      .eq("list_id", currentList.id).order("created_at", { ascending: false });
+    if (itemError) setNotice(itemError.message);
+    else setItems((rows ?? []) as ShoppingItem[]);
+    setBusy(false);
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!supabase) { setLoading(false); return; }
+    let alive = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!alive) return;
+      const u = data.user ? { id: data.user.id, email: data.user.email ?? undefined } : null;
+      setUser(u);
+      if (u) void loadWorkspace(u.id);
+      setLoading(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user ? { id: session.user.id, email: session.user.email ?? undefined } : null;
+      setUser(u);
+      if (u) void loadWorkspace(u.id);
+      else { setHousehold(null); setList(null); setItems([]); }
+    });
+    return () => { alive = false; listener.subscription.unsubscribe(); };
+  }, [supabase, loadWorkspace]);
+
+  useEffect(() => {
+    if (!supabase || !list?.id) return;
+    const channel = supabase.channel("shopping-list-" + list.id)
+      .on("postgres_changes", { event: "*", schema: "public", table: "shopping_list_items", filter: "list_id=eq." + list.id }, () => {
+        void supabase.from("shopping_list_items")
+          .select("id, name, quantity, unit, is_purchased, created_at")
+          .eq("list_id", list.id).order("created_at", { ascending: false })
+          .then(({ data }) => setItems((data ?? []) as ShoppingItem[]));
+      }).subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [supabase, list?.id]);
+
+  async function signIn(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !email.trim()) return;
+    setBusy(true); setNotice("");
+    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin } });
+    setNotice(error ? error.message : "Giriş linki e-poçtuna göndərildi. Məktubdakı linkə toxun.");
+    setBusy(false);
+  }
+
+  async function createHousehold(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !user || !householdName.trim()) return;
+    setBusy(true); setNotice("");
+    const { error } = await supabase.rpc("create_household", { p_name: householdName.trim() });
+    if (error) setNotice(error.message);
+    else await loadWorkspace(user.id);
+    setBusy(false);
+  }
+
+  async function addItem(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !user || !household || !list || !draft.trim()) return;
+    const amount = Number(quantity);
+    if (!Number.isFinite(amount) || amount <= 0) { setNotice("Miqdar sıfırdan böyük olmalıdır."); return; }
+    setBusy(true);
+    const { error } = await supabase.from("shopping_list_items").insert({
+      household_id: household.id, list_id: list.id, name: draft.trim(),
+      quantity: amount, unit, created_by: user.id,
+    });
+    if (error) setNotice(error.message);
+    else { setDraft(""); setQuantity("1"); setNotice(""); }
+    setBusy(false);
+  }
+
+  async function toggleItem(item: ShoppingItem) {
+    if (!supabase) return;
+    const { error } = await supabase.from("shopping_list_items")
+      .update({ is_purchased: !item.is_purchased, updated_at: new Date().toISOString() }).eq("id", item.id);
+    if (error) setNotice(error.message);
+    else setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, is_purchased: !row.is_purchased } : row));
+  }
+
+  async function removeItem(id: string) {
+    if (!supabase) return;
+    const { error } = await supabase.from("shopping_list_items").delete().eq("id", id);
+    if (error) setNotice(error.message);
+    else setItems((rows) => rows.filter((row) => row.id !== id));
+  }
+
+  async function signOut() {
+    if (supabase) await supabase.auth.signOut();
+    setUser(null);
+  }
+
+  const activeCount = items.filter((item) => !item.is_purchased).length;
+  const doneCount = items.length - activeCount;
+  const visibleItems = items.filter((item) => {
+    const matches = filter === "all" || (filter === "active" && !item.is_purchased) || (filter === "done" && item.is_purchased);
+    return matches && item.name.toLocaleLowerCase("az").includes(search.toLocaleLowerCase("az"));
+  });
+
+  if (!configured) return <main className="setup-screen"><section className="setup-card">
+    <div className="brand-mark"><ShoppingBasket size={27} /></div><p className="eyebrow">SMART MARKET · MVP</p>
+    <h1>Əvvəlcə bağlantını quraq.</h1><p className="muted">Supabase layihəsinin URL və publishable key məlumatlarını <code>.env.local</code> faylına əlavə et.</p>
+    <pre>NEXT_PUBLIC_SUPABASE_URL=...{"\n"}NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...</pre>
+    <p className="small-muted">Sonra <code>supabase/schema.sql</code> skriptini Supabase SQL Editor-də icra et.</p>
+  </section></main>;
+
+  if (loading) return <main className="loading-screen"><div className="spinner" />Smart Market açılır...</main>;
+
+  if (!user) return <main className="auth-screen"><section className="auth-card">
+    <div className="brand-mark"><ShoppingBasket size={28} /></div><p className="eyebrow">AİLƏNİZİN AĞILLI MARKETİ</p>
+    <h1>Alış-veriş daha<br /><span>nizamlı olsun.</span></h1>
+    <p className="muted">Ortaq siyahı. Birlikdə idarəetmə. Qiymətlərə nəzarət.</p>
+    <form onSubmit={signIn} className="auth-form"><label htmlFor="email">E-poçt ünvanı</label>
+      <input id="email" type="email" autoComplete="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
+      <button className="primary-button" disabled={busy}>{busy ? "Göndərilir..." : "Giriş linki göndər"} <span>→</span></button>
+    </form>
+    {notice && <p className="notice">{notice}</p>}
+    <p className="small-muted">Şifrə yadda saxlamağa ehtiyac yoxdur — e-poçt linki ilə daxil ol.</p>
+  </section><div className="auth-footer">Sadə alış-verişdən ağıllı qərarlara.</div></main>;
+
+  if (!household) return <main className="setup-screen"><section className="setup-card">
+    <div className="brand-mark"><ShoppingBasket size={27} /></div><p className="eyebrow">İLK ADDIM</p>
+    <h1>Ailən üçün məkan yarat.</h1><p className="muted">Bu məkan ortaq alış-veriş siyahınızın əsasını təşkil edəcək.</p>
+    <form onSubmit={createHousehold} className="auth-form"><label htmlFor="household">Ailə adı</label>
+      <input id="household" value={householdName} onChange={(e) => setHouseholdName(e.target.value)} maxLength={80} required />
+      <button className="primary-button" disabled={busy}>{busy ? "Yaradılır..." : "Ailə məkanı yarat"} <span>→</span></button>
+    </form>
+    {notice && <p className="notice">{notice}</p>}<button className="text-button" onClick={signOut}>Hesabdan çıx</button>
+  </section></main>;
+
+  return <main className="app-shell">
+    <header className="topbar">
+      <a className="brand" href="/"><span className="brand-mark small"><ShoppingBasket size={20} /></span><span>smart<span className="brand-light">market</span></span></a>
+      <div className="topbar-right"><span className="household-pill"><span className="online-dot" />{household.name}</span>
+        <button className="icon-button" onClick={signOut} title="Hesabdan çıx" aria-label="Hesabdan çıx"><LogOut size={18} /></button></div>
+    </header>
+    <section className="welcome"><div><p className="eyebrow">ORTAQ ALIŞ-VERİŞ SİYAHISI</p>
+      <h1>Salam! <span>Bu gün nə lazımdır?</span></h1><p className="muted">Siyahını ailənizlə birlikdə yeniləyin.</p></div>
+      <div className="welcome-icon"><ShoppingBasket size={34} /></div></section>
+    <section className="stats-grid">
+      <div className="stat-card"><span className="stat-label">Alınacaq</span><strong>{activeCount}</strong><span className="stat-foot">məhsul</span></div>
+      <div className="stat-card"><span className="stat-label">Alınıb</span><strong>{doneCount}</strong><span className="stat-foot">məhsul</span></div>
+      <div className="stat-card accent-stat"><span className="stat-label">Ümumi</span><strong>{items.length}</strong><span className="stat-foot">siyahıda</span></div>
+    </section>
+    <section className="list-panel">
+      <div className="panel-heading"><div><div className="title-row"><h2>{list?.title ?? "Alış-veriş siyahısı"}</h2><span className="live-badge"><span /> canlı</span></div>
+        <p className="muted small-muted">Dəyişikliklər ailə üzvlərinə real vaxtda ötürülür.</p></div>
+        <button className="help-button" title="MVP haqqında" onClick={() => setNotice("İlkin versiyada ortaq siyahı və canlı sinxronizasiya var. Barkod, çek OCR və qiymət analitikası növbəti mərhələlərdə əlavə ediləcək.")}><CircleHelp size={19} /></button>
+      </div>
+      <form className="add-form" onSubmit={addItem}>
+        <div className="add-input-wrap"><Plus size={19} /><input aria-label="Məhsulun adı" placeholder="Məsələn, süd, pomidor, yumurta..." value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={160} /></div>
+        <input className="quantity-input" aria-label="Miqdar" type="number" min="0.001" step="0.001" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+        <select className="unit-select" aria-label="Ölçü vahidi" value={unit} onChange={(e) => setUnit(e.target.value)}><option>ədəd</option><option>kq</option><option>qram</option><option>litr</option><option>paket</option><option>qab</option></select>
+        <button className="add-button" disabled={busy || !draft.trim()}><Plus size={20} /><span>Əlavə et</span></button>
+      </form>
+      <div className="list-toolbar"><div className="filter-tabs">
+        <button className={filter === "all" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("all")}>Hamısı <span>{items.length}</span></button>
+        <button className={filter === "active" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("active")}>Alınacaq <span>{activeCount}</span></button>
+        <button className={filter === "done" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("done")}>Alınıb <span>{doneCount}</span></button>
+      </div><label className="search-box"><Search size={16} /><input aria-label="Siyahıda axtar" placeholder="Axtar..." value={search} onChange={(e) => setSearch(e.target.value)} />
+        <X size={14} className={search ? "clear-search visible" : "clear-search"} onClick={() => setSearch("")} /></label></div>
+      <div className="items-list">
+        {busy && items.length === 0 ? <div className="empty-state">Siyahı yüklənir...</div> : visibleItems.length === 0 ? <div className="empty-state">
+          <div className="empty-icon"><ShoppingBasket size={25} /></div><strong>{search ? "Uyğun məhsul tapılmadı" : filter === "done" ? "Hələ alınmış məhsul yoxdur" : "Siyahı hələ boşdur"}</strong>
+          <p>{search ? "Axtarış sözünü dəyiş." : "İlk məhsulu yuxarıdakı xanadan əlavə et."}</p></div> : visibleItems.map((item) => <div className={item.is_purchased ? "item-row purchased" : "item-row"} key={item.id}>
+          <button className="check-button" onClick={() => void toggleItem(item)} aria-label={item.is_purchased ? "Alınmayıb kimi işarələ" : "Alınıb kimi işarələ"}>{item.is_purchased && <Check size={15} strokeWidth={3} />}</button>
+          <div className="item-main"><span className="item-name">{item.name}</span></div>
+          <span className="item-quantity">{item.quantity} <small>{item.unit}</small></span>
+          <button className="delete-button" onClick={() => void removeItem(item.id)} aria-label={item.name + " məhsulunu sil"}><Trash2 size={17} /></button>
+        </div>)}
+      </div>
+      {notice && <div className="notice inline-notice"><Sparkles size={16} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Bildirişi bağla"><X size={15} /></button></div>}
+      <div className="list-footer"><span><span className="online-dot" /> Sinxronizasiya aktivdir</span><span>{user.email}</span></div>
+    </section>
+    <footer className="app-footer"><div><Sparkles size={15} /><span>Kiçik addımlar, ağıllı alış-veriş.</span></div><span>SMART MARKET · 0.1.0</span></footer>
+  </main>;
+}
