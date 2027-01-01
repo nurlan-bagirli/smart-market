@@ -206,6 +206,8 @@ export default function Home() {
       {notice && <div className="notice inline-notice"><Sparkles size={16} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Bildirişi bağla"><X size={15} /></button></div>}
       {inviteLink && <div className="invite-link-row"><span>Dəvət linki</span><input readOnly value={inviteLink} onFocus={(e) => e.currentTarget.select()} /><button onClick={() => void navigator.clipboard.writeText(inviteLink)}>Kopyala</button></div>}
       <div className="list-footer"><span><span className="online-dot" /> Sinxronizasiya aktivdir</span><span>{user.email}</span></div></section>
-    {scannerOpen && <BarcodeScanner onDetected={handleBarcode} onClose={() => setScannerOpen(false)} />}\n    <footer className="app-footer"><div><Sparkles size={15} /><span>Kiçik addımlar, ağıllı alış-veriş.</span></div><span>SMART MARKET · 0.1.0</span></footer>
+    <PriceReceiptTools householdId={household.id} userId={user.id} onReceiptSaved={() => { if (list) void loadWorkspace(user.id); }} />
+    {scannerOpen && <BarcodeScanner onDetected={handleBarcode} onClose={() => setScannerOpen(false)} />}
+    <footer className="app-footer"><div><Sparkles size={15} /><span>Kiçik addımlar, ağıllı alış-veriş.</span></div><span>SMART MARKET · 0.1.0</span></footer>
   </main>;
 }
