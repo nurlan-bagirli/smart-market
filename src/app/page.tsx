@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CircleHelp, LogOut, Plus, Search, ShoppingBasket, Sparkles, Trash2, X } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
@@ -18,6 +18,8 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [notice, setNotice] = useState("");
+  const [inviteLink, setInviteLink] = useState("");
+  const processedInvite = useRef(false);
   const [household, setHousehold] = useState<Household | null>(null);
   const [householdName, setHouseholdName] = useState("Bizim ailə");
   const [list, setList] = useState<ShoppingList | null>(null);
@@ -64,6 +66,19 @@ export default function Home() {
     setBusy(false);
   }, [supabase]);
 
+  const handleSignedInUser = useCallback(async (signedInUser: User) => {
+    if (!supabase) return;
+    const inviteToken = new URLSearchParams(window.location.search).get("invite");
+    if (inviteToken && !processedInvite.current) {
+      processedInvite.current = true;
+      const { error } = await supabase.rpc("accept_household_invite", { p_token: inviteToken });
+      window.history.replaceState({}, "", window.location.pathname);
+      if (error) setNotice("Dəvət qəbul edilmədi: " + error.message);
+      else setNotice("Ailə dəvəti qəbul edildi. Ortaq siyahıya xoş gəldin!");
+    }
+    await loadWorkspace(signedInUser.id);
+  }, [supabase, loadWorkspace, handleSignedInUser]);
+
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
     let alive = true;
@@ -71,7 +86,7 @@ export default function Home() {
       if (!alive) return;
       const u = data.user ? { id: data.user.id, email: data.user.email ?? undefined } : null;
       setUser(u);
-      if (u) void loadWorkspace(u.id);
+      if (u) void handleSignedInUser(u);
       setLoading(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -99,7 +114,7 @@ export default function Home() {
     event.preventDefault();
     if (!supabase || !email.trim()) return;
     setBusy(true); setNotice("");
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin } });
+    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin + window.location.pathname + window.location.search } });
     setNotice(error ? error.message : "Giriş linki e-poçtuna göndərildi. Məktubdakı linkə toxun.");
     setBusy(false);
   }
@@ -142,6 +157,20 @@ export default function Home() {
     const { error } = await supabase.from("shopping_list_items").delete().eq("id", id);
     if (error) setNotice(error.message);
     else setItems((rows) => rows.filter((row) => row.id !== id));
+  }
+
+  async function createInvite() {
+    if (!supabase || !household) return;
+    setBusy(true); setNotice("");
+    const { data, error } = await supabase.rpc("create_household_invite", { p_household_id: household.id });
+    if (error) setNotice(error.message);
+    else {
+      const link = window.location.origin + "/?invite=" + encodeURIComponent(String(data));
+      setInviteLink(link);
+      try { await navigator.clipboard.writeText(link); setNotice("Dəvət linki yaradıldı və kopyalandı. Yalnız bir dəfə istifadə oluna bilər; 7 gün ərzində göndər."); }
+      catch { setNotice("Dəvət linki yaradıldı. Linki kopyalayıb ailə üzvünə göndər."); }
+    }
+    setBusy(false);
   }
 
   async function signOut() {
@@ -191,6 +220,7 @@ export default function Home() {
     <header className="topbar">
       <a className="brand" href="/"><span className="brand-mark small"><ShoppingBasket size={20} /></span><span>smart<span className="brand-light">market</span></span></a>
       <div className="topbar-right"><span className="household-pill"><span className="online-dot" />{household.name}</span>
+        <button className="invite-button" onClick={() => void createInvite()} disabled={busy}>+ Ailə üzvü dəvət et</button>
         <button className="icon-button" onClick={signOut} title="Hesabdan çıx" aria-label="Hesabdan çıx"><LogOut size={18} /></button></div>
     </header>
     <section className="welcome"><div><p className="eyebrow">ORTAQ ALIŞ-VERİŞ SİYAHISI</p>
@@ -229,6 +259,7 @@ export default function Home() {
         </div>)}
       </div>
       {notice && <div className="notice inline-notice"><Sparkles size={16} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Bildirişi bağla"><X size={15} /></button></div>}
+      {inviteLink && <div className="invite-link-row"><span>Dəvət linki</span><input readOnly value={inviteLink} onFocus={(e) => e.currentTarget.select()} /><button onClick={() => void navigator.clipboard.writeText(inviteLink)}>Kopyala</button></div>}
       <div className="list-footer"><span><span className="online-dot" /> Sinxronizasiya aktivdir</span><span>{user.email}</span></div>
     </section>
     <footer className="app-footer"><div><Sparkles size={15} /><span>Kiçik addımlar, ağıllı alış-veriş.</span></div><span>SMART MARKET · 0.1.0</span></footer>
