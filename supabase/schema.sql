@@ -413,7 +413,7 @@ returns text
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   current_user_id uuid := auth.uid();
   invite_token text;
@@ -437,14 +437,14 @@ begin
 
   return invite_token;
 end;
-$;
+$$;
 
 create or replace function smart_market.accept_household_invite(p_token text)
 returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   current_user_id uuid := auth.uid();
   invite_row smart_market.household_invites%rowtype;
@@ -477,7 +477,7 @@ begin
 
   return invite_row.household_id;
 end;
-$;
+$$;
 
 revoke all on function smart_market.create_household_invite(uuid) from public;
 revoke all on function smart_market.accept_household_invite(text) from public;
