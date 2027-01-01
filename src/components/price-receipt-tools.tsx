@@ -9,10 +9,10 @@ type ParsedLine = { raw_name: string; quantity: number; unit_price: number | nul
 
 function parseReceiptLines(text: string): ParsedLine[] {
   const parsed: ParsedLine[] = [];
-  for (const source of text.split(/\\r?\\n/)) {
-    const line = source.replace(/\\s+/g, " ").trim();
-    if (!line || /^[-*_=]{3,}$/.test(line) || /^(məhsulun adı|say|qiymət|cəmi|\\*?ə?dv|toplam vergi|ödəniş növü|nağd|nağdsız|bonus|avans)/i.test(line)) continue;
-    const match = line.match(/^(.*?)\\s+(?:\\(ədəd\\)\\s*)?(\\d{1,4})\\s+(\\d+[.,]\\d{2})\\s+(\\d+[.,]\\d{2})$/i);
+  for (const source of text.split(/\r?\n/)) {
+    const line = source.replace(/\s+/g, " ").trim();
+    if (!line || /^[-*_=]{3,}$/.test(line) || /^(məhsulun adı|say|qiymət|cəmi|\*?ə?dv|toplam vergi|ödəniş növü|nağd|nağdsız|bonus|avans)/i.test(line)) continue;
+    const match = line.match(/^(.*?)\s+(?:\(ədəd\)\s*)?(\d{1,4})\s+(\d+[.,]\d{2})\s+(\d+[.,]\d{2})$/i);
     if (!match) continue;
     const name = match[1].trim();
     const quantity = Number(match[2]);
@@ -97,7 +97,7 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
     setBusy(true); setNotice("");
     const { data: receipt, error } = await client.from("receipts").insert({ household_id: householdId, store_id: storeId || null, purchase_date: new Date(receiptDate + "T12:00:00").toISOString(), total: receiptTotal ? Number(receiptTotal) : null, ocr_status: "review", ocr_text: ocrText, created_by: userId }).select("id").single();
     if (error || !receipt) { setNotice(error?.message ?? "Çek yadda saxlanmadı."); setBusy(false); return; }
-    const rows = receiptLines.map((line) => ({ household_id: householdId, receipt_id: receipt.id, raw_name: line.raw_name.slice(0, 200), quantity: 1, line_total: line.line_total }));
+    const rows = receiptLines.map((line) => ({ household_id: householdId, receipt_id: receipt.id, raw_name: line.raw_name.slice(0, 200), quantity: line.quantity, line_total: line.line_total }));
     const { error: lineError } = await client.from("receipt_items").insert(rows);
     if (lineError) setNotice("Çek yaradıldı, amma sətirlər yazılmadı: " + lineError.message);
     else { setNotice("Çek və " + rows.length + " sətir yadda saxlanıldı. Məbləğlər yoxlanmamış qiymət kimi qəbul edilmir."); setOcrText(""); setReceiptLines([]); setFileName(""); setOcrConfidence(null); onReceiptSaved(); }
