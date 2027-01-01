@@ -8,6 +8,7 @@ import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import BarcodeScanner from "@/components/barcode-scanner";
 import PriceReceiptTools from "@/components/price-receipt-tools";
 import HouseholdTools from "@/components/household-tools";
+import AdvancedInsights from "@/components/advanced-insights";
 
 type User = { id: string; email?: string };
 type Household = { id: string; name: string };
@@ -223,6 +224,7 @@ export default function Home() {
       <div className="list-footer"><span><span className="online-dot" /> Sinxronizasiya aktivdir</span><span>{user.email}</span></div></section>
     <PriceReceiptTools householdId={household.id} userId={user.id} onReceiptSaved={() => { if (list) void loadWorkspace(user.id); }} />
     <HouseholdTools householdId={household.id} userId={user.id} />
+    <AdvancedInsights householdId={household.id} userId={user.id} />
     {scannerOpen && <BarcodeScanner onDetected={handleBarcode} onClose={() => setScannerOpen(false)} />}
     <footer className="app-footer"><div><Sparkles size={15} /><span>Kiçik addımlar, ağıllı alış-veriş.</span></div><span>SMART MARKET · 0.1.0</span></footer>
   </main>;
