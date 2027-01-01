@@ -5,7 +5,24 @@ import { createWorker } from "tesseract.js";
 import { createClient } from "@/lib/supabase/client";
 
 type Store = { id: string; name: string };
-type ParsedLine = { raw_name: string; line_total: number | null };
+type ParsedLine = { raw_name: string; quantity: number; unit_price: number | null; line_total: number | null };
+
+function parseReceiptLines(text: string): ParsedLine[] {
+  const parsed: ParsedLine[] = [];
+  for (const source of text.split(/\\r?\\n/)) {
+    const line = source.replace(/\\s+/g, " ").trim();
+    if (!line || /^[-*_=]{3,}$/.test(line) || /^(məhsulun adı|say|qiymət|cəmi|\\*?ə?dv|toplam vergi|ödəniş növü|nağd|nağdsız|bonus|avans)/i.test(line)) continue;
+    const match = line.match(/^(.*?)\\s+(?:\\(ədəd\\)\\s*)?(\\d{1,4})\\s+(\\d+[.,]\\d{2})\\s+(\\d+[.,]\\d{2})$/i);
+    if (!match) continue;
+    const name = match[1].trim();
+    const quantity = Number(match[2]);
+    const unitPrice = Number(match[3].replace(",", "."));
+    const lineTotal = Number(match[4].replace(",", "."));
+    if (name.length < 2 || !Number.isFinite(quantity) || quantity <= 0) continue;
+    parsed.push({ raw_name: name, quantity, unit_price: unitPrice, line_total: lineTotal });
+  }
+  return parsed;
+}
 
 export default function PriceReceiptTools({ householdId, userId, onReceiptSaved }: { householdId: string; userId: string; onReceiptSaved: () => void }) {
   const client = useMemo(() => createClient(), []);
