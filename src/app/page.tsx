@@ -92,7 +92,7 @@ export default function Home() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const u = session?.user ? { id: session.user.id, email: session.user.email ?? undefined } : null;
       setUser(u);
-      if (u) void handleSignedInUser(u);
+      if (u) window.setTimeout(() => void handleSignedInUser(u), 0);
       else { setHousehold(null); setList(null); setItems([]); }
     });
     return () => { alive = false; listener.subscription.unsubscribe(); };
