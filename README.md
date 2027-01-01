@@ -39,7 +39,7 @@ A family-first grocery shopping PWA for Azerbaijan.
 4. In Supabase Dashboard:
    - Enable Email authentication.
    - Add your local and deployed app URLs to Auth URL Configuration.
-   - Ensure the `public` schema is exposed to the Data API if your project uses the newer opt-in Data API setting.
+   - Add `smart_market` to Supabase Dashboard → API → Exposed schemas, then save the API settings.
    - Keep Row Level Security enabled. Never put a Supabase secret/service-role key in the browser.
 
 5. Start the app:
