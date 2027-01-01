@@ -371,13 +371,13 @@ drop policy if exists "receipt_items_delete_household" on smart_market.receipt_i
 create policy "receipt_items_delete_household" on smart_market.receipt_items
 for delete to authenticated using (smart_market_private.is_household_member(household_id));
 
--- Invoker-rights onboarding: RLS remains in force for every insert.
+-- Definer-rights onboarding: identity and input are validated before atomic inserts.
 create or replace function smart_market.create_household(p_name text)
 returns uuid
 language plpgsql
-security invoker
+security definer
 set search_path = ''
-as $$
+as $
 declare
   new_household_id uuid;
   current_user_id uuid := auth.uid();
@@ -404,7 +404,7 @@ begin
 end;
 $$;
 
-revoke all on function smart_market.create_household(text) from public;
+revoke all on function smart_market.create_household(text) from public, anon;
 grant execute on function smart_market.create_household(text) to authenticated;
 
 -- Owner-generated, single-use invitation links. Only the token hash is stored.
