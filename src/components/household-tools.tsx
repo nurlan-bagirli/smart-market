@@ -40,7 +40,8 @@ export default function HouseholdTools({ householdId, userId }: { householdId: s
     if(i.error||m.error||a.error||b.error||r.error) setNotice(i.error?.message||m.error?.message||a.error?.message||b.error?.message||r.error?.message||"Məlumat yüklənmədi.");
     setInventory((i.data??[]) as InventoryRow[]); setMeals((m.data??[]) as MealRow[]); setAlerts((a.data??[]) as AlertRow[]);
     setBudget(b.data?.amount ? String(b.data.amount) : "");
-    setSpent((r.data??[]).reduce((sum,row)=>sum+Number(row.total??0),0));
+    const receiptRows = (r.data ?? []) as Array<{ total: number | string | null }>;
+    setSpent(receiptRows.reduce((sum: number, row) => sum + Number(row.total ?? 0), 0));
   },[db,householdId]);
 
   useEffect(()=>{ void load(); },[load]);
