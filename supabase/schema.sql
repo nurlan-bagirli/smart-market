@@ -24,6 +24,16 @@ create table if not exists public.household_members (
   primary key (household_id, user_id)
 );
 
+create table if not exists public.household_invites (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households(id) on delete cascade,
+  token_hash text not null unique,
+  created_by uuid not null references auth.users(id) on delete restrict,
+  expires_at timestamptz not null default (now() + interval '7 days'),
+  accepted_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
 create table if not exists public.categories (
   id uuid primary key default gen_random_uuid(),
   name text not null unique,
@@ -181,6 +191,7 @@ grant execute on function private.is_household_creator(uuid) to authenticated;
 
 alter table public.households enable row level security;
 alter table public.household_members enable row level security;
+alter table public.household_invites enable row level security;
 alter table public.categories enable row level security;
 alter table public.stores enable row level security;
 alter table public.products enable row level security;
@@ -226,6 +237,18 @@ with check (
   user_id = (select auth.uid())
   and role = 'owner'
   and private.is_household_creator(household_id)
+);
+
+drop policy if exists "invites_select_owner" on public.household_invites;
+create policy "invites_select_owner" on public.household_invites
+for select to authenticated
+using (
+  exists (
+    select 1 from public.household_members hm
+    where hm.household_id = household_invites.household_id
+      and hm.user_id = (select auth.uid())
+      and hm.role = 'owner'
+  )
 );
 
 drop policy if exists "categories_read_authenticated" on public.categories;
@@ -381,12 +404,90 @@ $$;
 revoke all on function public.create_household(text) from public;
 grant execute on function public.create_household(text) to authenticated;
 
+-- Owner-generated, single-use invitation links. Only the token hash is stored.
+create or replace function public.create_household_invite(p_household_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  current_user_id uuid := auth.uid();
+  invite_token text;
+begin
+  if current_user_id is null then
+    raise exception 'Authentication required';
+  end if;
+
+  if not exists (
+    select 1 from public.household_members hm
+    where hm.household_id = p_household_id
+      and hm.user_id = current_user_id
+      and hm.role = 'owner'
+  ) then
+    raise exception 'Only the household owner can create an invitation';
+  end if;
+
+  invite_token := encode(public.gen_random_bytes(24), 'hex');
+  insert into public.household_invites (household_id, token_hash, created_by)
+  values (p_household_id, encode(public.digest(invite_token, 'sha256'), 'hex'), current_user_id);
+
+  return invite_token;
+end;
+$;
+
+create or replace function public.accept_household_invite(p_token text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  current_user_id uuid := auth.uid();
+  invite_row public.household_invites%rowtype;
+begin
+  if current_user_id is null then
+    raise exception 'Authentication required';
+  end if;
+  if p_token is null or char_length(p_token) <> 48 then
+    raise exception 'Invalid invitation';
+  end if;
+
+  select * into invite_row
+  from public.household_invites hi
+  where hi.token_hash = encode(public.digest(p_token, 'sha256'), 'hex')
+    and hi.accepted_at is null
+    and hi.expires_at > now()
+  for update;
+
+  if invite_row.id is null then
+    raise exception 'Invitation is invalid, expired, or already used';
+  end if;
+
+  insert into public.household_members (household_id, user_id, role)
+  values (invite_row.household_id, current_user_id, 'member')
+  on conflict (household_id, user_id) do nothing;
+
+  update public.household_invites
+  set accepted_at = now()
+  where id = invite_row.id;
+
+  return invite_row.household_id;
+end;
+$;
+
+revoke all on function public.create_household_invite(uuid) from public;
+revoke all on function public.accept_household_invite(text) from public;
+grant execute on function public.create_household_invite(uuid) to authenticated;
+grant execute on function public.accept_household_invite(text) to authenticated;
+
 -- Data API table grants do not bypass RLS. Expose public schema in the Supabase
 -- Dashboard if this project has the newer opt-in Data API exposure setting.
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on
   public.households,
   public.household_members,
+  public.household_invites,
   public.categories,
   public.stores,
   public.products,
