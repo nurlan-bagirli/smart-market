@@ -2,7 +2,8 @@
 -- Review this script before running it in a Supabase project's SQL Editor.
 -- Safe to re-run for the initial MVP: tables, indexes and policies use IF NOT EXISTS / DROP POLICY guards.
 
-create extension if not exists pgcrypto;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
 
 create schema if not exists private;
 revoke all on schema private from public;
@@ -428,9 +429,9 @@ begin
     raise exception 'Only the household owner can create an invitation';
   end if;
 
-  invite_token := encode(public.gen_random_bytes(24), 'hex');
+  invite_token := encode(extensions.gen_random_bytes(24), 'hex');
   insert into public.household_invites (household_id, token_hash, created_by)
-  values (p_household_id, encode(public.digest(invite_token, 'sha256'), 'hex'), current_user_id);
+  values (p_household_id, encode(extensions.digest(invite_token, 'sha256'), 'hex'), current_user_id);
 
   return invite_token;
 end;
@@ -455,7 +456,7 @@ begin
 
   select * into invite_row
   from public.household_invites hi
-  where hi.token_hash = encode(public.digest(p_token, 'sha256'), 'hex')
+  where hi.token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex')
     and hi.accepted_at is null
     and hi.expires_at > now()
   for update;
