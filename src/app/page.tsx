@@ -6,10 +6,11 @@ import Link from "next/link";
 import { Check, CircleHelp, LogOut, Plus, Search, ShoppingBasket, Sparkles, Trash2, X } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import BarcodeScanner from "@/components/barcode-scanner";
+import PriceReceiptTools from "@/components/price-receipt-tools";
 
 type User = { id: string; email?: string };
 type Household = { id: string; name: string };
-type ShoppingList = { id: string; household_id: string; title: string };
+type ShoppingList = { id: string; household_id: string; title: string; list_date: string; is_active: boolean };
 type ShoppingItem = { id: string; name: string; quantity: number; unit: string; is_purchased: boolean; created_at: string };
 
 const configured = isSupabaseConfigured();
@@ -26,6 +27,7 @@ export default function Home() {
   const [household, setHousehold] = useState<Household | null>(null);
   const [householdName, setHouseholdName] = useState("Bizim ailə");
   const [list, setList] = useState<ShoppingList | null>(null);
+  const [listHistory, setListHistory] = useState<ShoppingList[]>([]);
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [draft, setDraft] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -42,14 +44,19 @@ export default function Home() {
     const home = membership?.households as unknown as Household | null;
     if (!home) { setHousehold(null); setList(null); setItems([]); setBusy(false); return; }
     setHousehold(home);
-    const { data: activeList, error: listError } = await supabase.from("shopping_lists").select("id, household_id, title").eq("household_id", home.id).eq("is_active", true).order("created_at", { ascending: true }).limit(1).maybeSingle();
+    const now = new Date();
+    const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+    const { data: allLists, error: listError } = await supabase.from("shopping_lists").select("id, household_id, title, list_date, is_active").eq("household_id", home.id).order("list_date", { ascending: false });
     if (listError) { setNotice(listError.message); setBusy(false); return; }
-    let currentList = activeList as ShoppingList | null;
+    let currentList = ((allLists ?? []) as ShoppingList[]).find((row) => row.list_date === today) ?? null;
     if (!currentList) {
-      const { data, error } = await supabase.from("shopping_lists").insert({ household_id: home.id, title: "Alış-veriş siyahısı", created_by: userId }).select("id, household_id, title").single();
+      await supabase.from("shopping_lists").update({ is_active: false }).eq("household_id", home.id).eq("is_active", true);
+      const label = now.toLocaleDateString("az-AZ", { day: "2-digit", month: "2-digit", year: "numeric" });
+      const { data, error } = await supabase.from("shopping_lists").insert({ household_id: home.id, title: "Alış-veriş · " + label, list_date: today, created_by: userId }).select("id, household_id, title, list_date, is_active").single();
       if (error) { setNotice(error.message); setBusy(false); return; }
       currentList = data as ShoppingList;
     }
+    setListHistory([currentList, ...((allLists ?? []) as ShoppingList[]).filter((row) => row.id !== currentList?.id)]);
     setList(currentList);
     const { data: rows, error: itemError } = await supabase.from("shopping_list_items").select("id, name, quantity, unit, is_purchased, created_at").eq("list_id", currentList.id).order("created_at", { ascending: false });
     if (itemError) setNotice(itemError.message);
@@ -98,6 +105,15 @@ export default function Home() {
     }).subscribe();
     return () => { void supabase.removeChannel(channel); };
   }, [supabase, list?.id]);
+
+  async function openList(selected: ShoppingList) {
+    if (!supabase || selected.id === list?.id) return;
+    setBusy(true);
+    const { data, error } = await supabase.from("shopping_list_items").select("id, name, quantity, unit, is_purchased, created_at").eq("list_id", selected.id).order("created_at", { ascending: false });
+    if (error) setNotice(error.message);
+    else { setList(selected); setItems((data ?? []) as ShoppingItem[]); setFilter("all"); setSearch(""); }
+    setBusy(false);
+  }
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -183,6 +199,7 @@ export default function Home() {
     <section className="welcome"><div><p className="eyebrow">ORTAQ ALIŞ-VERİŞ SİYAHISI</p><h1>Salam! <span>Bu gün nə lazımdır?</span></h1><p className="muted">Siyahını ailənizlə birlikdə yeniləyin.</p></div><div className="welcome-icon"><ShoppingBasket size={34} /></div></section>
     <section className="stats-grid"><div className="stat-card"><span className="stat-label">Alınacaq</span><strong>{activeCount}</strong><span className="stat-foot">məhsul</span></div><div className="stat-card"><span className="stat-label">Alınıb</span><strong>{doneCount}</strong><span className="stat-foot">məhsul</span></div><div className="stat-card accent-stat"><span className="stat-label">Ümumi</span><strong>{items.length}</strong><span className="stat-foot">siyahıda</span></div></section>
     <section className="list-panel"><div className="panel-heading"><div><div className="title-row"><h2>{list?.title ?? "Alış-veriş siyahısı"}</h2><span className="live-badge"><span /> canlı</span></div><p className="muted small-muted">Dəyişikliklər ailə üzvlərinə real vaxtda ötürülür.</p></div><button className="help-button" title="MVP haqqında" onClick={() => setNotice("İlkin versiyada ortaq siyahı və canlı sinxronizasiya var. Barkod, çek OCR və qiymət analitikası növbəti mərhələlərdə əlavə ediləcək.")}><CircleHelp size={19} /></button></div>
+      <div className="list-date-row"><label>Tarix üzrə siyahı <select value={list?.id ?? ""} onChange={(e) => { const selected = listHistory.find((row) => row.id === e.target.value); if (selected) void openList(selected); }}>{listHistory.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select></label><span>{list?.list_date ?? ""}</span></div>
       <form className="add-form" onSubmit={addItem}><button type="button" className="scan-button" onClick={() => setScannerOpen(true)} title="Barkod skan et">▦</button><div className="add-input-wrap"><Plus size={19} /><input aria-label="Məhsulun adı" placeholder="Məsələn, süd, pomidor, yumurta..." value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={160} /></div><input className="quantity-input" aria-label="Miqdar" type="number" min="0.001" step="0.001" value={quantity} onChange={(e) => setQuantity(e.target.value)} /><select className="unit-select" aria-label="Ölçü vahidi" value={unit} onChange={(e) => setUnit(e.target.value)}><option>ədəd</option><option>kq</option><option>qram</option><option>litr</option><option>paket</option><option>qab</option></select><button className="add-button" disabled={busy || !draft.trim()}><Plus size={20} /><span>Əlavə et</span></button></form>
       <div className="list-toolbar"><div className="filter-tabs"><button className={filter === "all" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("all")}>Hamısı <span>{items.length}</span></button><button className={filter === "active" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("active")}>Alınacaq <span>{activeCount}</span></button><button className={filter === "done" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("done")}>Alınıb <span>{doneCount}</span></button></div><label className="search-box"><Search size={16} /><input aria-label="Siyahıda axtar" placeholder="Axtar..." value={search} onChange={(e) => setSearch(e.target.value)} /><X size={14} className={search ? "clear-search visible" : "clear-search"} onClick={() => setSearch("")} /></label></div>
       <div className="items-list">{busy && items.length === 0 ? <div className="empty-state">Siyahı yüklənir...</div> : visibleItems.length === 0 ? <div className="empty-state"><div className="empty-icon"><ShoppingBasket size={25} /></div><strong>{search ? "Uyğun məhsul tapılmadı" : filter === "done" ? "Hələ alınmış məhsul yoxdur" : "Siyahı hələ boşdur"}</strong><p>{search ? "Axtarış sözünü dəyiş." : "İlk məhsulu yuxarıdakı xanadan əlavə et."}</p></div> : visibleItems.map((item) => <div className={item.is_purchased ? "item-row purchased" : "item-row"} key={item.id}><button className="check-button" onClick={() => void toggleItem(item)} aria-label={item.is_purchased ? "Alınmayıb kimi işarələ" : "Alınıb kimi işarələ"}>{item.is_purchased && <Check size={15} strokeWidth={3} />}</button><div className="item-main"><span className="item-name">{item.name}</span></div><span className="item-quantity">{item.quantity} <small>{item.unit}</small></span><button className="delete-button" onClick={() => void removeItem(item.id)} aria-label={item.name + " məhsulunu sil"}><Trash2 size={17} /></button></div>)}</div>
