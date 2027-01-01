@@ -86,14 +86,16 @@ export default function Home() {
       if (!alive) return;
       const u = data.user ? { id: data.user.id, email: data.user.email ?? undefined } : null;
       setUser(u);
-      if (u) void handleSignedInUser(u);
-      setLoading(false);
+      if (u) void handleSignedInUser(u).finally(() => { if (alive) setLoading(false); });
+      else setLoading(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const u = session?.user ? { id: session.user.id, email: session.user.email ?? undefined } : null;
       setUser(u);
-      if (u) window.setTimeout(() => void handleSignedInUser(u), 0);
-      else { setHousehold(null); setList(null); setItems([]); }
+      if (u) {
+        setLoading(true);
+        window.setTimeout(() => void handleSignedInUser(u).finally(() => setLoading(false)), 0);
+      } else { setLoading(false); setHousehold(null); setList(null); setItems([]); }
     });
     return () => { alive = false; listener.subscription.unsubscribe(); };
   }, [supabase, loadWorkspace, handleSignedInUser]);
