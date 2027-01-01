@@ -44,7 +44,7 @@ export default function HouseholdTools({ householdId, userId }: { householdId: s
     setSpent(receiptRows.reduce((sum: number, row) => sum + Number(row.total ?? 0), 0));
   },[db,householdId]);
 
-  useEffect(()=>{ void load(); },[load]);
+  useEffect(()=>{ const timer = window.setTimeout(()=>{ void load(); },0); return ()=>window.clearTimeout(timer); },[load]);
 
   async function addInventory(e: React.FormEvent) {
     e.preventDefault(); if(!name.trim()) return;
