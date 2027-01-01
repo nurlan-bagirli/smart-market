@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { createWorker } from "tesseract.js";
+import { createClient } from "@/lib/supabase/client";
 
 type Store = { id: string; name: string };
 type ParsedLine = { raw_name: string; line_total: number | null };
 
 export default function PriceReceiptTools({ householdId, userId, onReceiptSaved }: { householdId: string; userId: string; onReceiptSaved: () => void }) {
+  const client = createClient();
   const [tab, setTab] = useState<"price" | "receipt">("price");
   const [stores, setStores] = useState<Store[]>([]);
   const [storeId, setStoreId] = useState("");
@@ -21,15 +23,12 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
   const [fileName, setFileName] = useState("");
 
   useEffect(() => {
-    const client = (window as Window & { __smartMarketClient?: any }).__smartMarketClient;
-    if (!client) return;
     void client.from("stores").select("id,name").order("name").then(({ data }: { data: Store[] | null }) => setStores(data ?? []));
   }, []);
 
   async function savePrice() {
-    const client = (window as Window & { __smartMarketClient?: any }).__smartMarketClient;
     const amount = Number(price);
-    if (!client || !productName.trim() || !Number.isFinite(amount) || amount <= 0) return;
+    if (!productName.trim() || !Number.isFinite(amount) || amount <= 0) return;
     setBusy(true); setNotice("");
     let product = await client.from("products").select("id").eq("household_id", householdId).ilike("name", productName.trim()).limit(1).maybeSingle();
     if (!product.data) product = await client.from("products").insert({ household_id: householdId, name: productName.trim(), default_unit: "ədəd", created_by: userId }).select("id").single();
@@ -63,8 +62,7 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
   }
 
   async function saveReceipt() {
-    const client = (window as Window & { __smartMarketClient?: any }).__smartMarketClient;
-    if (!client || !ocrText.trim() || receiptLines.length === 0) return;
+    if (!ocrText.trim() || receiptLines.length === 0) return;
     setBusy(true); setNotice("");
     const { data: receipt, error } = await client.from("receipts").insert({ household_id: householdId, store_id: storeId || null, purchase_date: new Date(receiptDate + "T12:00:00").toISOString(), total: receiptTotal ? Number(receiptTotal) : null, ocr_status: "review", ocr_text: ocrText, created_by: userId }).select("id").single();
     if (error || !receipt) { setNotice(error?.message ?? "Çek yadda saxlanmadı."); setBusy(false); return; }
