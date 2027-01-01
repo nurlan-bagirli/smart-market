@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 type Expense = { id: string; amount: number | string; category: string; note: string | null; spent_on: string };
 type Receipt = { total: number | string | null; purchase_date: string | null };
 
-const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); };
+const localDate = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const monthStart = () => { const d = new Date(); return localDate(new Date(d.getFullYear(), d.getMonth(), 1)); };
 const money = (value: number) => new Intl.NumberFormat("az-AZ", { style: "currency", currency: "AZN" }).format(value);
 
 export default function AdvancedInsights({ householdId, userId }: { householdId: string; userId: string }) {
@@ -16,7 +17,7 @@ export default function AdvancedInsights({ householdId, userId }: { householdId:
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("Ərzaq");
   const [note, setNote] = useState("");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localDate(new Date()));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
