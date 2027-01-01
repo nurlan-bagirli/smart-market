@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { PwaRegister } from "./pwa-register";
 
 export const metadata: Metadata = {
   title: "Smart Market — Ailə alış-verişi",
   description: "Ailənizin ağıllı və ortaq market siyahısı.",
   applicationName: "Smart Market",
+  icons: { icon: "/icon.svg", apple: "/icon.svg" },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -23,7 +25,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="az">
-      <body>{children}</body>
+      <body><PwaRegister />{children}</body>
     </html>
   );
 }
