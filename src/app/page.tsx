@@ -33,7 +33,6 @@ export default function Home() {
   const [filter, setFilter] = useState<"all" | "active" | "done">("all");
   const [search, setSearch] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [pendingBarcode, setPendingBarcode] = useState("");
 
   const loadWorkspace = useCallback(async (userId: string) => {
     if (!supabase) return;
@@ -127,6 +126,12 @@ export default function Home() {
     const { error } = await supabase.from("shopping_list_items").insert({ household_id: household.id, list_id: list.id, name: draft.trim(), quantity: amount, unit, created_by: user.id });
     if (error) setNotice(error.message); else { setDraft(""); setQuantity("1"); setNotice(""); }
     setBusy(false);
+  }
+
+  function handleBarcode(barcode: string) {
+    setDraft(barcode);
+    setNotice("Barkod oxundu: " + barcode + ". Məhsulun adını daxil edib siyahıya əlavə edə bilərsən.");
+    setScannerOpen(false);
   }
 
   async function toggleItem(item: ShoppingItem) {
