@@ -486,7 +486,8 @@ grant execute on function smart_market.accept_household_invite(text) to authenti
 
 -- Data API table grants do not bypass RLS. Expose public schema in the Supabase
 -- Dashboard if this project has the newer opt-in Data API exposure setting.
-grant usage on schema smart_market to authenticated;\ngrant usage on schema smart_market to service_role;
+grant usage on schema smart_market to authenticated;
+grant usage on schema smart_market to service_role;
 grant select, insert, update, delete on
   smart_market.households,
   smart_market.household_members,
