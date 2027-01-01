@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
+import Link from "next/link";
 import { Check, CircleHelp, LogOut, Plus, Search, ShoppingBasket, Sparkles, Trash2, X } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
@@ -68,7 +69,7 @@ export default function Home() {
   }, [supabase, loadWorkspace]);
 
   useEffect(() => {
-    if (!supabase) { setLoading(false); return; }
+    if (!supabase) return;
     let alive = true;
     supabase.auth.getUser().then((result: { data: { user: { id: string; email?: string | null } | null } }) => {
       if (!alive) return;
@@ -170,7 +171,7 @@ export default function Home() {
   if (!household) return <main className="setup-screen"><section className="setup-card"><div className="brand-mark"><ShoppingBasket size={27} /></div><p className="eyebrow">İLK ADDIM</p><h1>Ailən üçün məkan yarat.</h1><p className="muted">Bu məkan ortaq alış-veriş siyahınızın əsasını təşkil edəcək.</p><form onSubmit={createHousehold} className="auth-form"><label htmlFor="household">Ailə adı</label><input id="household" value={householdName} onChange={(e) => setHouseholdName(e.target.value)} maxLength={80} required /><button className="primary-button" disabled={busy}>{busy ? "Yaradılır..." : "Ailə məkanı yarat"} <span>→</span></button></form>{notice && <p className="notice">{notice}</p>}<button className="text-button" onClick={signOut}>Hesabdan çıx</button></section></main>;
 
   return <main className="app-shell">
-    <header className="topbar"><a className="brand" href="/"><span className="brand-mark small"><ShoppingBasket size={20} /></span><span>smart<span className="brand-light">market</span></span></a><div className="topbar-right"><span className="household-pill"><span className="online-dot" />{household.name}</span><button className="invite-button" onClick={() => void createInvite()} disabled={busy}>+ Ailə üzvü dəvət et</button><button className="icon-button" onClick={signOut} title="Hesabdan çıx" aria-label="Hesabdan çıx"><LogOut size={18} /></button></div></header>
+    <header className="topbar"><Link className="brand" href="/"><span className="brand-mark small"><ShoppingBasket size={20} /></span><span>smart<span className="brand-light">market</span></span></Link><div className="topbar-right"><span className="household-pill"><span className="online-dot" />{household.name}</span><button className="invite-button" onClick={() => void createInvite()} disabled={busy}>+ Ailə üzvü dəvət et</button><button className="icon-button" onClick={signOut} title="Hesabdan çıx" aria-label="Hesabdan çıx"><LogOut size={18} /></button></div></header>
     <section className="welcome"><div><p className="eyebrow">ORTAQ ALIŞ-VERİŞ SİYAHISI</p><h1>Salam! <span>Bu gün nə lazımdır?</span></h1><p className="muted">Siyahını ailənizlə birlikdə yeniləyin.</p></div><div className="welcome-icon"><ShoppingBasket size={34} /></div></section>
     <section className="stats-grid"><div className="stat-card"><span className="stat-label">Alınacaq</span><strong>{activeCount}</strong><span className="stat-foot">məhsul</span></div><div className="stat-card"><span className="stat-label">Alınıb</span><strong>{doneCount}</strong><span className="stat-foot">məhsul</span></div><div className="stat-card accent-stat"><span className="stat-label">Ümumi</span><strong>{items.length}</strong><span className="stat-foot">siyahıda</span></div></section>
     <section className="list-panel"><div className="panel-heading"><div><div className="title-row"><h2>{list?.title ?? "Alış-veriş siyahısı"}</h2><span className="live-badge"><span /> canlı</span></div><p className="muted small-muted">Dəyişikliklər ailə üzvlərinə real vaxtda ötürülür.</p></div><button className="help-button" title="MVP haqqında" onClick={() => setNotice("İlkin versiyada ortaq siyahı və canlı sinxronizasiya var. Barkod, çek OCR və qiymət analitikası növbəti mərhələlərdə əlavə ediləcək.")}><CircleHelp size={19} /></button></div>
