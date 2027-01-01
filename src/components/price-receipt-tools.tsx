@@ -114,12 +114,13 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
       {receiptLines.length > 0 && <div className="receipt-lines-editor">
         <div className="receipt-line-head"><span>Məhsul</span><span>Say</span><span>Qiymət</span><span>Cəmi</span><span></span></div>
         {receiptLines.map((line, index) => <div className="receipt-line-edit" key={index}>
-          <input aria-label="Məhsulun adı" value={line.raw_name} onChange={(e) => setReceiptLines(current => current.map((item, i) => i === index ? { ...item, raw_name: e.target.value } : item))}/>
-          <input aria-label="Say" type="number" min="1" step="1" value={line.quantity} onChange={(e) => setReceiptLines(current => current.map((item, i) => { if (i !== index) return item; const quantity = Math.max(1, Number(e.target.value) || 1); return { ...item, quantity, line_total: item.unit_price === null ? item.line_total : Number((item.unit_price * quantity).toFixed(2)) }; }))}/>
+          <input aria-label="Məhsulun adı" value={line.raw_name} placeholder="Məhsulun adı" onChange={(e) => setReceiptLines(current => current.map((item, i) => i === index ? { ...item, raw_name: e.target.value } : item))}/>
+          <input aria-label="Say və ya çəki" type="number" min="0.001" step="0.001" value={line.quantity} onChange={(e) => setReceiptLines(current => current.map((item, i) => { if (i !== index) return item; const quantity = Math.max(0.001, Number(e.target.value) || 0.001); return { ...item, quantity, line_total: item.unit_price === null ? item.line_total : Number((item.unit_price * quantity).toFixed(2)) }; }))}/>
           <input aria-label="Vahid qiyməti" type="number" min="0" step="0.01" value={line.unit_price ?? ""} onChange={(e) => setReceiptLines(current => current.map((item, i) => { if (i !== index) return item; const unit_price = e.target.value === "" ? null : Number(e.target.value); return { ...item, unit_price, line_total: unit_price === null ? item.line_total : Number((unit_price * item.quantity).toFixed(2)) }; }))}/>
           <input aria-label="Sətir cəmi" type="number" min="0" step="0.01" value={line.line_total ?? ""} onChange={(e) => setReceiptLines(current => current.map((item, i) => i === index ? { ...item, line_total: e.target.value === "" ? null : Number(e.target.value) } : item))}/>
           <button type="button" className="receipt-line-delete" aria-label="Məhsulu sil" title="Məhsulu sil" onClick={() => setReceiptLines(current => current.filter((_, i) => i !== index))}>×</button>
         </div>)}
+        <button type="button" className="secondary-tool-button" onClick={() => setReceiptLines(current => [...current, { raw_name: "", quantity: 1, unit_price: null, line_total: null }])}>+ Məhsul əlavə et</button>
         <p className="small-muted">Məhsul cəmi: {receiptLines.reduce((sum, line) => sum + (line.line_total ?? 0), 0).toFixed(2)} ₼</p>
       </div>}
       <button disabled={busy || !ocrText.trim() || receiptLines.length === 0} onClick={() => void saveReceipt()}>{busy ? "Emal edilir…" : "Çeki yadda saxla"}</button></div>}
