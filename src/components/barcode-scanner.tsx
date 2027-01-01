@@ -1,0 +1,30 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { BrowserMultiFormatReader } from "@zxing/browser";
+
+export default function BarcodeScanner({ onDetected, onClose }: { onDetected: (code: string) => void; onClose: () => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState("");
+  const [manual, setManual] = useState("");
+  useEffect(() => {
+    const reader = new BrowserMultiFormatReader();
+    let active = true;
+    let controls: { stop: () => void } | undefined;
+    void reader.decodeFromVideoDevice(undefined, videoRef.current!, (result, _err, ctrl) => {
+      controls = ctrl;
+      if (active && result) { active = false; ctrl.stop(); onDetected(result.getText()); }
+    }).catch((e: unknown) => setError(e instanceof Error ? e.message : "Kamera açıla bilmədi."));
+    return () => { active = false; controls?.stop(); };
+  }, [onDetected]);
+  return <div className="scanner-backdrop"><section className="scanner-card">
+    <div className="scanner-heading"><strong>Barkod skaneri</strong><button onClick={onClose}>Bağla</button></div>
+    <video ref={videoRef} className="scanner-video" muted playsInline />
+    <p className="small-muted">Barkodu kamera çərçivəsinə gətir. Kamera icazəsi tələb oluna bilər.</p>
+    {error && <p className="notice">Kamera xətası: {error}. Barkodu əl ilə daxil edə bilərsən.</p>}
+    <form onSubmit={(e) => { e.preventDefault(); if (/^[0-9]{8,14}$/.test(manual.trim())) onDetected(manual.trim()); else setError("Barkod 8–14 rəqəm olmalıdır."); }} className="scanner-manual">
+      <input value={manual} onChange={e=>setManual(e.target.value)} inputMode="numeric" placeholder="Barkodu əl ilə yaz" />
+      <button type="submit">Təsdiqlə</button>
+    </form>
+  </section></div>;
+}
