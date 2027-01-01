@@ -87,7 +87,7 @@ create table if not exists public.shopping_list_items (
   foreign key (list_id, household_id)
     references public.shopping_lists(id, household_id) on delete cascade,
   foreign key (product_id, household_id)
-    references public.products(id, household_id) on delete set null
+    references public.products(id, household_id)
 );
 
 create table if not exists public.price_observations (
@@ -228,31 +228,6 @@ with check (
   and private.is_household_creator(household_id)
 );
 
-drop policy if exists "members_update_owner" on public.household_members;
-create policy "members_update_owner" on public.household_members
-for update to authenticated
-using (
-  exists (
-    select 1 from public.household_members owner_member
-    where owner_member.household_id = household_id
-      and owner_member.user_id = (select auth.uid())
-      and owner_member.role = 'owner'
-  )
-)
-with check (private.is_household_member(household_id));
-
-drop policy if exists "members_delete_owner" on public.household_members;
-create policy "members_delete_owner" on public.household_members
-for delete to authenticated
-using (
-  exists (
-    select 1 from public.household_members owner_member
-    where owner_member.household_id = household_id
-      and owner_member.user_id = (select auth.uid())
-      and owner_member.role = 'owner'
-  )
-);
-
 drop policy if exists "categories_read_authenticated" on public.categories;
 create policy "categories_read_authenticated" on public.categories
 for select to authenticated using (true);
@@ -261,62 +236,114 @@ drop policy if exists "stores_read_authenticated" on public.stores;
 create policy "stores_read_authenticated" on public.stores
 for select to authenticated using (true);
 
-drop policy if exists "products_household_all" on public.products;
-create policy "products_household_all" on public.products
-for all to authenticated
-using (private.is_household_member(household_id))
-with check (
-  private.is_household_member(household_id)
-  and created_by = (select auth.uid())
+drop policy if exists "products_select_household" on public.products;
+create policy "products_select_household" on public.products
+for select to authenticated using (private.is_household_member(household_id));
+drop policy if exists "products_insert_household" on public.products;
+create policy "products_insert_household" on public.products
+for insert to authenticated with check (
+  private.is_household_member(household_id) and created_by = (select auth.uid())
 );
-
-drop policy if exists "barcodes_household_all" on public.product_barcodes;
-create policy "barcodes_household_all" on public.product_barcodes
-for all to authenticated
+drop policy if exists "products_update_household" on public.products;
+create policy "products_update_household" on public.products
+for update to authenticated
 using (private.is_household_member(household_id))
 with check (private.is_household_member(household_id));
+drop policy if exists "products_delete_household" on public.products;
+create policy "products_delete_household" on public.products
+for delete to authenticated using (private.is_household_member(household_id));
 
-drop policy if exists "lists_household_all" on public.shopping_lists;
-create policy "lists_household_all" on public.shopping_lists
-for all to authenticated
-using (private.is_household_member(household_id))
-with check (
-  private.is_household_member(household_id)
-  and created_by = (select auth.uid())
-);
-
-drop policy if exists "items_household_all" on public.shopping_list_items;
-create policy "items_household_all" on public.shopping_list_items
-for all to authenticated
-using (private.is_household_member(household_id))
-with check (
-  private.is_household_member(household_id)
-  and created_by = (select auth.uid())
-);
-
-drop policy if exists "prices_household_all" on public.price_observations;
-create policy "prices_household_all" on public.price_observations
-for all to authenticated
-using (private.is_household_member(household_id))
-with check (
-  private.is_household_member(household_id)
-  and created_by = (select auth.uid())
-);
-
-drop policy if exists "receipts_household_all" on public.receipts;
-create policy "receipts_household_all" on public.receipts
-for all to authenticated
-using (private.is_household_member(household_id))
-with check (
-  private.is_household_member(household_id)
-  and created_by = (select auth.uid())
-);
-
-drop policy if exists "receipt_items_household_all" on public.receipt_items;
-create policy "receipt_items_household_all" on public.receipt_items
-for all to authenticated
-using (private.is_household_member(household_id))
+drop policy if exists "barcodes_select_household" on public.product_barcodes;
+create policy "barcodes_select_household" on public.product_barcodes
+for select to authenticated using (private.is_household_member(household_id));
+drop policy if exists "barcodes_insert_household" on public.product_barcodes;
+create policy "barcodes_insert_household" on public.product_barcodes
+for insert to authenticated with check (private.is_household_member(household_id));
+drop policy if exists "barcodes_update_household" on public.product_barcodes;
+create policy "barcodes_update_household" on public.product_barcodes
+for update to authenticated using (private.is_household_member(household_id))
 with check (private.is_household_member(household_id));
+drop policy if exists "barcodes_delete_household" on public.product_barcodes;
+create policy "barcodes_delete_household" on public.product_barcodes
+for delete to authenticated using (private.is_household_member(household_id));
+
+drop policy if exists "lists_select_household" on public.shopping_lists;
+create policy "lists_select_household" on public.shopping_lists
+for select to authenticated using (private.is_household_member(household_id));
+drop policy if exists "lists_insert_household" on public.shopping_lists;
+create policy "lists_insert_household" on public.shopping_lists
+for insert to authenticated with check (
+  private.is_household_member(household_id) and created_by = (select auth.uid())
+);
+drop policy if exists "lists_update_household" on public.shopping_lists;
+create policy "lists_update_household" on public.shopping_lists
+for update to authenticated using (private.is_household_member(household_id))
+with check (private.is_household_member(household_id));
+drop policy if exists "lists_delete_household" on public.shopping_lists;
+create policy "lists_delete_household" on public.shopping_lists
+for delete to authenticated using (private.is_household_member(household_id));
+
+drop policy if exists "items_select_household" on public.shopping_list_items;
+create policy "items_select_household" on public.shopping_list_items
+for select to authenticated using (private.is_household_member(household_id));
+drop policy if exists "items_insert_household" on public.shopping_list_items;
+create policy "items_insert_household" on public.shopping_list_items
+for insert to authenticated with check (
+  private.is_household_member(household_id) and created_by = (select auth.uid())
+);
+drop policy if exists "items_update_household" on public.shopping_list_items;
+create policy "items_update_household" on public.shopping_list_items
+for update to authenticated using (private.is_household_member(household_id))
+with check (private.is_household_member(household_id));
+drop policy if exists "items_delete_household" on public.shopping_list_items;
+create policy "items_delete_household" on public.shopping_list_items
+for delete to authenticated using (private.is_household_member(household_id));
+
+drop policy if exists "prices_select_household" on public.price_observations;
+create policy "prices_select_household" on public.price_observations
+for select to authenticated using (private.is_household_member(household_id));
+drop policy if exists "prices_insert_household" on public.price_observations;
+create policy "prices_insert_household" on public.price_observations
+for insert to authenticated with check (
+  private.is_household_member(household_id) and created_by = (select auth.uid())
+);
+drop policy if exists "prices_update_household" on public.price_observations;
+create policy "prices_update_household" on public.price_observations
+for update to authenticated using (private.is_household_member(household_id))
+with check (private.is_household_member(household_id));
+drop policy if exists "prices_delete_household" on public.price_observations;
+create policy "prices_delete_household" on public.price_observations
+for delete to authenticated using (private.is_household_member(household_id));
+
+drop policy if exists "receipts_select_household" on public.receipts;
+create policy "receipts_select_household" on public.receipts
+for select to authenticated using (private.is_household_member(household_id));
+drop policy if exists "receipts_insert_household" on public.receipts;
+create policy "receipts_insert_household" on public.receipts
+for insert to authenticated with check (
+  private.is_household_member(household_id) and created_by = (select auth.uid())
+);
+drop policy if exists "receipts_update_household" on public.receipts;
+create policy "receipts_update_household" on public.receipts
+for update to authenticated using (private.is_household_member(household_id))
+with check (private.is_household_member(household_id));
+drop policy if exists "receipts_delete_household" on public.receipts;
+create policy "receipts_delete_household" on public.receipts
+for delete to authenticated using (private.is_household_member(household_id));
+
+drop policy if exists "receipt_items_select_household" on public.receipt_items;
+create policy "receipt_items_select_household" on public.receipt_items
+for select to authenticated using (private.is_household_member(household_id));
+drop policy if exists "receipt_items_insert_household" on public.receipt_items;
+create policy "receipt_items_insert_household" on public.receipt_items
+for insert to authenticated with check (private.is_household_member(household_id));
+drop policy if exists "receipt_items_update_household" on public.receipt_items;
+create policy "receipt_items_update_household" on public.receipt_items
+for update to authenticated using (private.is_household_member(household_id))
+with check (private.is_household_member(household_id));
+drop policy if exists "receipt_items_delete_household" on public.receipt_items;
+create policy "receipt_items_delete_household" on public.receipt_items
+for delete to authenticated using (private.is_household_member(household_id));
 
 -- Invoker-rights onboarding: RLS remains in force for every insert.
 create or replace function public.create_household(p_name text)
