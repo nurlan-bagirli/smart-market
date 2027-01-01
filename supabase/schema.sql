@@ -144,7 +144,7 @@ create table if not exists public.receipt_items (
   foreign key (receipt_id, household_id)
     references public.receipts(id, household_id) on delete cascade,
   foreign key (product_id, household_id)
-    references public.products(id, household_id) on delete set null
+    references public.products(id, household_id)
 );
 
 create index if not exists idx_household_members_user on public.household_members(user_id);
