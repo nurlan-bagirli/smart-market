@@ -24,7 +24,7 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
 
   useEffect(() => {
     void client.from("stores").select("id,name").order("name").then(({ data }: { data: Store[] | null }) => setStores(data ?? []));
-  }, []);
+  }, [client]);
 
   async function savePrice() {
     const amount = Number(price);
@@ -48,8 +48,8 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
       await worker.terminate();
       const text = result.data.text.trim();
       setOcrText(text);
-      const lines = text.split(/\\r?\\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
-        const match = line.match(/(?:^|\\s)(\\d+[.,]\\d{2})\\s*₼?\\s*$/);
+      const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+        const match = line.match(/(?:^|\s)(\d+[.,]\d{2})\s*₼?\s*$/);
         return { raw_name: match ? line.slice(0, match.index).trim() : line, line_total: match ? Number(match[1].replace(",", ".")) : null };
       }).filter((line) => line.raw_name.length > 1);
       setReceiptLines(lines);
@@ -75,7 +75,7 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
 
   return <section className="tools-panel">
     <div className="tools-tabs"><button className={tab === "price" ? "tool-tab active" : "tool-tab"} onClick={() => setTab("price")}>Qiymət qeydi</button><button className={tab === "receipt" ? "tool-tab active" : "tool-tab"} onClick={() => setTab("receipt")}>Çek OCR</button></div>
-    {tab === "price" ? <div className="tool-form"><h3>Mağaza qiymətini qeydə al</h3><p className="small-muted">Qiymətlər ailə daxilində saxlanılır və sonradan müqayisə edilə bilər.</p><input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Məhsulun adı" maxLength={160}/><input value={price} onChange={(e) => setPrice(e.target.value)} type="number" min="0.01" step="0.01" placeholder="Qiymət (₼)"/><select value={storeId} onChange={(e) => setStoreId(e.target.value)}><option value="">Mağaza seç (istəyə bağlı)</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select><button disabled={busy || !productName.trim() || !price} onClick={() => void savePrice()}>{busy ? "Saxlanılır…" : "Qiyməti yadda saxla"}</button></div> : <div className="tool-form"><h3>Çeki şəkildən oxu</h3><p className="small-muted">Şəkil cihazda OCR edilir. Nəticə yadda saxlanmazdan əvvəl redaktə və yoxlama mümkündür.</p><input type="file" accept="image/*" capture="environment" onChange={(e) => void runOcr(e.target.files?.[0])}/>{fileName && <p className="small-muted">{fileName}</p>}<div className="receipt-meta"><input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)}/><input value={receiptTotal} onChange={(e) => setReceiptTotal(e.target.value)} type="number" min="0" step="0.01" placeholder="Çekin cəmi ₼"/></div><textarea value={ocrText} onChange={(e) => { setOcrText(e.target.value); setReceiptLines(e.target.value.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean).map((s) => ({ raw_name: s, line_total: null }))); }} placeholder="OCR mətni burada görünəcək…" rows={5}/><p className="small-muted">{receiptLines.length} sətir tanınıb. Sətirləri düzəltmək üçün OCR mətnini redaktə et.</p><button disabled={busy || !ocrText.trim() || receiptLines.length === 0} onClick={() => void saveReceipt()}>{busy ? "Emal edilir…" : "Çeki yadda saxla"}</button></div>}
+    {tab === "price" ? <div className="tool-form"><h3>Mağaza qiymətini qeydə al</h3><p className="small-muted">Qiymətlər ailə daxilində saxlanılır və sonradan müqayisə edilə bilər.</p><input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Məhsulun adı" maxLength={160}/><input value={price} onChange={(e) => setPrice(e.target.value)} type="number" min="0.01" step="0.01" placeholder="Qiymət (₼)"/><select value={storeId} onChange={(e) => setStoreId(e.target.value)}><option value="">Mağaza seç (istəyə bağlı)</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select><button disabled={busy || !productName.trim() || !price} onClick={() => void savePrice()}>{busy ? "Saxlanılır…" : "Qiyməti yadda saxla"}</button></div> : <div className="tool-form"><h3>Çeki şəkildən oxu</h3><p className="small-muted">Şəkil cihazda OCR edilir. Nəticə yadda saxlanmazdan əvvəl redaktə və yoxlama mümkündür.</p><input type="file" accept="image/*" capture="environment" onChange={(e) => void runOcr(e.target.files?.[0])}/>{fileName && <p className="small-muted">{fileName}</p>}<div className="receipt-meta"><input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)}/><input value={receiptTotal} onChange={(e) => setReceiptTotal(e.target.value)} type="number" min="0" step="0.01" placeholder="Çekin cəmi ₼"/></div><textarea value={ocrText} onChange={(e) => { setOcrText(e.target.value); setReceiptLines(e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => ({ raw_name: s, line_total: null }))); }} placeholder="OCR mətni burada görünəcək…" rows={5}/><p className="small-muted">{receiptLines.length} sətir tanınıb. Sətirləri düzəltmək üçün OCR mətnini redaktə et.</p><button disabled={busy || !ocrText.trim() || receiptLines.length === 0} onClick={() => void saveReceipt()}>{busy ? "Emal edilir…" : "Çeki yadda saxla"}</button></div>}
     {notice && <p className="tool-notice">{notice}</p>}
   </section>;
 }
