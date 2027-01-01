@@ -30,18 +30,20 @@ export default function HouseholdTools({ householdId, userId }: { householdId: s
   const [busy,setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const [i,m,a,b,r] = await Promise.all([
+    const [i,m,a,b,r,x] = await Promise.all([
       db.from("inventory_items").select("id,name,quantity,unit,expiry_date").eq("household_id",householdId).order("expiry_date",{ascending:true}),
       db.from("meal_plans").select("id,plan_date,meal_type,title,notes").eq("household_id",householdId).gte("plan_date",today()).order("plan_date"),
       db.from("household_alerts").select("id,title,body,due_at,is_read").eq("household_id",householdId).order("created_at",{ascending:false}).limit(30),
       db.from("household_budgets").select("amount").eq("household_id",householdId).eq("month_start",monthStart()).maybeSingle(),
-      db.from("receipts").select("total").eq("household_id",householdId).gte("purchase_date",new Date(monthStart()+"T00:00:00").toISOString())
+      db.from("receipts").select("total").eq("household_id",householdId).gte("purchase_date",new Date(monthStart()+"T00:00:00").toISOString()),
+      db.from("expense_entries").select("amount").eq("household_id",householdId).gte("spent_on",monthStart())
     ]);
-    if(i.error||m.error||a.error||b.error||r.error) setNotice(i.error?.message||m.error?.message||a.error?.message||b.error?.message||r.error?.message||"Məlumat yüklənmədi.");
+    if(i.error||m.error||a.error||b.error||r.error||x.error) setNotice(i.error?.message||m.error?.message||a.error?.message||b.error?.message||r.error?.message||x.error?.message||"Məlumat yüklənmədi.");
     setInventory((i.data??[]) as InventoryRow[]); setMeals((m.data??[]) as MealRow[]); setAlerts((a.data??[]) as AlertRow[]);
     setBudget(b.data?.amount ? String(b.data.amount) : "");
     const receiptRows = (r.data ?? []) as Array<{ total: number | string | null }>;
-    setSpent(receiptRows.reduce((sum: number, row) => sum + Number(row.total ?? 0), 0));
+    const expenseRows = (x.data ?? []) as Array<{ amount: number | string | null }>;
+    setSpent(receiptRows.reduce((sum: number, row) => sum + Number(row.total ?? 0), 0) + expenseRows.reduce((sum: number, row) => sum + Number(row.amount ?? 0), 0));
   },[db,householdId]);
 
   useEffect(()=>{ const timer = window.setTimeout(()=>{ void load(); },0); return ()=>window.clearTimeout(timer); },[load]);
