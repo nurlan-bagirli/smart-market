@@ -56,6 +56,11 @@ export default function Home() {
       if (error) { setNotice(error.message); setBusy(false); return; }
       currentList = data as ShoppingList;
     }
+    if (currentList.title === "Alış-veriş siyahısı") {
+      const label = now.toLocaleDateString("az-AZ", { day: "2-digit", month: "2-digit", year: "numeric" });
+      const { data: renamed } = await supabase.from("shopping_lists").update({ title: "Alış-veriş · " + label }).eq("id", currentList.id).select("id, household_id, title, list_date, is_active").single();
+      if (renamed) currentList = renamed as ShoppingList;
+    }
     setListHistory([currentList, ...((allLists ?? []) as ShoppingList[]).filter((row) => row.id !== currentList?.id)]);
     setList(currentList);
     const { data: rows, error: itemError } = await supabase.from("shopping_list_items").select("id, name, quantity, unit, is_purchased, created_at").eq("list_id", currentList.id).order("created_at", { ascending: false });
