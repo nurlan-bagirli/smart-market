@@ -7,6 +7,7 @@ import { Check, CircleHelp, LogOut, Plus, Search, ShoppingBasket, Sparkles, Tras
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import BarcodeScanner from "@/components/barcode-scanner";
 import PriceReceiptTools from "@/components/price-receipt-tools";
+import HouseholdTools from "@/components/household-tools";
 
 type User = { id: string; email?: string };
 type Household = { id: string; name: string };
@@ -53,8 +54,12 @@ export default function Home() {
       await supabase.from("shopping_lists").update({ is_active: false }).eq("household_id", home.id).eq("is_active", true);
       const label = now.toLocaleDateString("az-AZ", { day: "2-digit", month: "2-digit", year: "numeric" });
       const { data, error } = await supabase.from("shopping_lists").insert({ household_id: home.id, title: "Alış-veriş · " + label, list_date: today, created_by: userId }).select("id, household_id, title, list_date, is_active").single();
-      if (error) { setNotice(error.message); setBusy(false); return; }
-      currentList = data as ShoppingList;
+      if (error?.code === "23505") {
+        const { data: raced } = await supabase.from("shopping_lists").select("id, household_id, title, list_date, is_active").eq("household_id", home.id).eq("list_date", today).maybeSingle();
+        if (!raced) { setNotice(error.message); setBusy(false); return; }
+        currentList = raced as ShoppingList;
+      } else if (error) { setNotice(error.message); setBusy(false); return; }
+      else currentList = data as ShoppingList;
     }
     if (currentList.title === "Alış-veriş siyahısı") {
       const label = now.toLocaleDateString("az-AZ", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -217,6 +222,7 @@ export default function Home() {
       {inviteLink && <div className="invite-link-row"><span>Dəvət linki</span><input readOnly value={inviteLink} onFocus={(e) => e.currentTarget.select()} /><button onClick={() => void navigator.clipboard.writeText(inviteLink)}>Kopyala</button></div>}
       <div className="list-footer"><span><span className="online-dot" /> Sinxronizasiya aktivdir</span><span>{user.email}</span></div></section>
     <PriceReceiptTools householdId={household.id} userId={user.id} onReceiptSaved={() => { if (list) void loadWorkspace(user.id); }} />
+    <HouseholdTools householdId={household.id} userId={user.id} />
     {scannerOpen && <BarcodeScanner onDetected={handleBarcode} onClose={() => setScannerOpen(false)} />}
     <footer className="app-footer"><div><Sparkles size={15} /><span>Kiçik addımlar, ağıllı alış-veriş.</span></div><span>SMART MARKET · 0.1.0</span></footer>
   </main>;
