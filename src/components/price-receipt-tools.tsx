@@ -23,6 +23,8 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
   const [receiptTotal, setReceiptTotal] = useState("");
   const [receiptDate, setReceiptDate] = useState(() => { const d = new Date(); return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-"); });
   const [fileName, setFileName] = useState("");
+  const [ocrLanguage, setOcrLanguage] = useState<"aze+rus+eng" | "aze_cyrl+rus+eng" | "rus+eng">("aze+rus+eng");
+  const [ocrConfidence, setOcrConfidence] = useState<number | null>(null);
 
   useEffect(() => {
     void client.from("stores").select("id,name").order("name").then(({ data }: { data: Store[] | null }) => setStores(data ?? []));
@@ -47,9 +49,21 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
     setBusy(true); setNotice("Çek oxunur… şəkildən asılı olaraq bir az çəkə bilər."); setFileName(file.name);
     let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
     try {
-      worker = await createWorker("eng");
-      const result = await worker.recognize(file);
+      worker = await createWorker(ocrLanguage);
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(3, Math.max(1.5, 2400 / Math.max(bitmap.width, bitmap.height)));
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Şəkil emalı baş tutmadı.");
+      context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const image = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Şəkil hazırlanmadı.")), "image/png"));
+      const result = await worker.recognize(image);
       const text = result.data.text.trim();
+      setOcrConfidence(Math.round(result.data.confidence));
       setOcrText(text);
       const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
         const match = line.match(/(?:^|\s)(\d+[.,]\d{2})\s*₼?\s*$/);
@@ -58,7 +72,7 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
       setReceiptLines(lines);
       const amounts = lines.reduce((sum, line) => sum + (line.line_total ?? 0), 0);
       setReceiptTotal(amounts ? amounts.toFixed(2) : "");
-      setNotice("OCR tamamlandı. Mətn və məbləğləri yoxla — tanıma səhv edə bilər.");
+      setNotice("OCR tamamlandı · dəqiqlik göstəricisi " + Math.round(result.data.confidence) + "%. Məhsul adları və yekun məbləği mütləq yoxla.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Çek oxunarkən xəta baş verdi.");
     } finally { if (worker) await worker.terminate(); setBusy(false); }
@@ -72,7 +86,7 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
     const rows = receiptLines.map((line) => ({ household_id: householdId, receipt_id: receipt.id, raw_name: line.raw_name.slice(0, 200), quantity: 1, line_total: line.line_total }));
     const { error: lineError } = await client.from("receipt_items").insert(rows);
     if (lineError) setNotice("Çek yaradıldı, amma sətirlər yazılmadı: " + lineError.message);
-    else { setNotice("Çek və " + rows.length + " sətir yadda saxlanıldı. Məbləğlər yoxlanmamış qiymət kimi qəbul edilmir."); setOcrText(""); setReceiptLines([]); setFileName(""); onReceiptSaved(); }
+    else { setNotice("Çek və " + rows.length + " sətir yadda saxlanıldı. Məbləğlər yoxlanmamış qiymət kimi qəbul edilmir."); setOcrText(""); setReceiptLines([]); setFileName(""); setOcrConfidence(null); onReceiptSaved(); }
     setBusy(false);
   }
 
@@ -82,7 +96,7 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
       <input ref={galleryRef} className="file-hidden" type="file" accept="image/*" onChange={(e) => { void runOcr(e.target.files?.[0]); e.currentTarget.value = ""; }}/>
       <input ref={cameraRef} className="file-hidden" type="file" accept="image/*" capture="environment" onChange={(e) => { void runOcr(e.target.files?.[0]); e.currentTarget.value = ""; }}/>
       <div className="receipt-source-actions"><button type="button" className="secondary-tool-button" disabled={busy} onClick={() => galleryRef.current?.click()}>Şəkli qalereyadan seç</button><button type="button" className="secondary-tool-button" disabled={busy} onClick={() => cameraRef.current?.click()}>Kamera ilə çək</button></div>
-      {fileName && <p className="small-muted">{fileName}</p>}<select value={storeId} onChange={(e) => setStoreId(e.target.value)}><option value="">Mağaza seç (istəyə bağlı)</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select><div className="receipt-meta"><input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)}/><input value={receiptTotal} onChange={(e) => setReceiptTotal(e.target.value)} type="number" min="0" step="0.01" placeholder="Çekin cəmi ₼"/></div><textarea value={ocrText} onChange={(e) => { setOcrText(e.target.value); setReceiptLines(e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => ({ raw_name: s, line_total: null }))); }} placeholder="OCR mətni burada görünəcək…" rows={5}/><p className="small-muted">{receiptLines.length} sətir tanınıb. Mətni redaktə edib sonra yadda saxla.</p><button disabled={busy || !ocrText.trim() || receiptLines.length === 0} onClick={() => void saveReceipt()}>{busy ? "Emal edilir…" : "Çeki yadda saxla"}</button></div>}
+      {fileName && <p className="small-muted">{fileName}{ocrConfidence !== null ? " · OCR: " + ocrConfidence + "%" : ""}</p>}<label className="small-muted">Çek dili<select value={ocrLanguage} onChange={(e) => setOcrLanguage(e.target.value as typeof ocrLanguage)}><option value="aze+rus+eng">Azərbaycan + rus + ingilis</option><option value="aze_cyrl+rus+eng">Kiril Azərbaycan + rus + ingilis</option><option value="rus+eng">Rus + ingilis</option></select></label><select value={storeId} onChange={(e) => setStoreId(e.target.value)}><option value="">Mağaza seç (istəyə bağlı)</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select><div className="receipt-meta"><input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)}/><input value={receiptTotal} onChange={(e) => setReceiptTotal(e.target.value)} type="number" min="0" step="0.01" placeholder="Çekin cəmi ₼"/></div><textarea value={ocrText} onChange={(e) => { setOcrText(e.target.value); setReceiptLines(e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => ({ raw_name: s, line_total: null }))); }} placeholder="OCR mətni burada görünəcək…" rows={5}/><p className="small-muted">{receiptLines.length} sətir tanınıb. Mətni redaktə edib sonra yadda saxla.</p><button disabled={busy || !ocrText.trim() || receiptLines.length === 0} onClick={() => void saveReceipt()}>{busy ? "Emal edilir…" : "Çeki yadda saxla"}</button></div>}
     {notice && <p className="tool-notice">{notice}</p>}
   </section>;
 }
