@@ -10,7 +10,7 @@ export function createClient() {
     throw new Error("Supabase is not configured. Add the URL and publishable key to .env.local.");
   }
 
-  browserClient ??= createBrowserClient(url, key);
+  browserClient ??= createBrowserClient(url, key, { db: { schema: "smart_market" } });
   return browserClient;
 }
 
