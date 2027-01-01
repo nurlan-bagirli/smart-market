@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { Check, CircleHelp, LogOut, Plus, Search, ShoppingBasket, Sparkles, Trash2, X } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
@@ -82,14 +83,15 @@ export default function Home() {
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
     let alive = true;
-    supabase.auth.getUser().then(({ data }) => {
+    supabase.auth.getUser().then((result: { data: { user: { id: string; email?: string | null } | null } }) => {
       if (!alive) return;
-      const u = data.user ? { id: data.user.id, email: data.user.email ?? undefined } : null;
+      const authUser = result.data.user;
+      const u = authUser ? { id: authUser.id, email: authUser.email ?? undefined } : null;
       setUser(u);
       if (u) void handleSignedInUser(u).finally(() => { if (alive) setLoading(false); });
       else setLoading(false);
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
       const u = session?.user ? { id: session.user.id, email: session.user.email ?? undefined } : null;
       setUser(u);
       if (u) {
@@ -164,7 +166,9 @@ export default function Home() {
   async function createInvite() {
     if (!supabase || !household) return;
     setBusy(true); setNotice("");
-    const { data, error } = await supabase.rpc("create_household_invite", { p_household_id: household.id });
+    const inviteResult: { data: unknown; error: { message: string } | null } =
+      await supabase.rpc("create_household_invite", { p_household_id: household.id });
+    const { data, error } = inviteResult;
     if (error) setNotice(error.message);
     else {
       const link = window.location.origin + "/?invite=" + encodeURIComponent(String(data));
