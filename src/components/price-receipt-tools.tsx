@@ -52,7 +52,7 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
       const text = result.data.text.trim();
       setOcrText(text);
       const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
-        const match = line.match(/(?:^|\\s)(\\d+[.,]\\d{2})\\s*₼?\\s*$/);
+        const match = line.match(/(?:^|\s)(\d+[.,]\d{2})\s*₼?\s*$/);
         return { raw_name: match ? line.slice(0, match.index).trim() : line, line_total: match ? Number(match[1].replace(",", ".")) : null };
       }).filter((line) => line.raw_name.length > 1);
       setReceiptLines(lines);
