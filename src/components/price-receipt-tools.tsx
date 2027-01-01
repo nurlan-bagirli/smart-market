@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createWorker } from "tesseract.js";
 import { createClient } from "@/lib/supabase/client";
 
@@ -8,7 +8,9 @@ type Store = { id: string; name: string };
 type ParsedLine = { raw_name: string; line_total: number | null };
 
 export default function PriceReceiptTools({ householdId, userId, onReceiptSaved }: { householdId: string; userId: string; onReceiptSaved: () => void }) {
-  const client = createClient();
+  const client = useMemo(() => createClient(), []);
+  const galleryRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<"price" | "receipt">("price");
   const [stores, setStores] = useState<Store[]>([]);
   const [storeId, setStoreId] = useState("");
@@ -19,7 +21,7 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
   const [ocrText, setOcrText] = useState("");
   const [receiptLines, setReceiptLines] = useState<ParsedLine[]>([]);
   const [receiptTotal, setReceiptTotal] = useState("");
-  const [receiptDate, setReceiptDate] = useState(new Date().toISOString().slice(0, 10));
+  const [receiptDate, setReceiptDate] = useState(() => { const d = new Date(); return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-"); });
   const [fileName, setFileName] = useState("");
 
   useEffect(() => {
@@ -41,24 +43,25 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
 
   async function runOcr(file?: File) {
     if (!file) return;
-    setBusy(true); setNotice("Çek oxunur… bu, şəkildən asılı olaraq bir az çəkə bilər."); setFileName(file.name);
+    if (!file.type.startsWith("image/")) { setNotice("Zəhmət olmasa şəkil faylı seç."); return; }
+    setBusy(true); setNotice("Çek oxunur… şəkildən asılı olaraq bir az çəkə bilər."); setFileName(file.name);
+    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
     try {
-      const worker = await createWorker("eng");
+      worker = await createWorker("eng");
       const result = await worker.recognize(file);
-      await worker.terminate();
       const text = result.data.text.trim();
       setOcrText(text);
       const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
-        const match = line.match(/(?:^|\s)(\d+[.,]\d{2})\s*₼?\s*$/);
+        const match = line.match(/(?:^|\\s)(\\d+[.,]\\d{2})\\s*₼?\\s*$/);
         return { raw_name: match ? line.slice(0, match.index).trim() : line, line_total: match ? Number(match[1].replace(",", ".")) : null };
       }).filter((line) => line.raw_name.length > 1);
       setReceiptLines(lines);
       const amounts = lines.reduce((sum, line) => sum + (line.line_total ?? 0), 0);
       setReceiptTotal(amounts ? amounts.toFixed(2) : "");
-      setNotice("OCR tamamlandı. Tanınan sətirləri və məbləğləri yoxla, sonra yadda saxla.");
+      setNotice("OCR tamamlandı. Mətn və məbləğləri yoxla — tanıma səhv edə bilər.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Çek oxunarkən xəta baş verdi.");
-    } finally { setBusy(false); }
+    } finally { if (worker) await worker.terminate(); setBusy(false); }
   }
 
   async function saveReceipt() {
@@ -69,13 +72,17 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
     const rows = receiptLines.map((line) => ({ household_id: householdId, receipt_id: receipt.id, raw_name: line.raw_name.slice(0, 200), quantity: 1, line_total: line.line_total }));
     const { error: lineError } = await client.from("receipt_items").insert(rows);
     if (lineError) setNotice("Çek yaradıldı, amma sətirlər yazılmadı: " + lineError.message);
-    else { setNotice("Çek və " + rows.length + " sətir yadda saxlanıldı. Məbləğləri yoxlanmamış qiymət kimi qəbul etmirik."); setOcrText(""); setReceiptLines([]); onReceiptSaved(); }
+    else { setNotice("Çek və " + rows.length + " sətir yadda saxlanıldı. Məbləğlər yoxlanmamış qiymət kimi qəbul edilmir."); setOcrText(""); setReceiptLines([]); setFileName(""); onReceiptSaved(); }
     setBusy(false);
   }
 
   return <section className="tools-panel">
     <div className="tools-tabs"><button className={tab === "price" ? "tool-tab active" : "tool-tab"} onClick={() => setTab("price")}>Qiymət qeydi</button><button className={tab === "receipt" ? "tool-tab active" : "tool-tab"} onClick={() => setTab("receipt")}>Çek OCR</button></div>
-    {tab === "price" ? <div className="tool-form"><h3>Mağaza qiymətini qeydə al</h3><p className="small-muted">Qiymətlər ailə daxilində saxlanılır və sonradan müqayisə edilə bilər.</p><input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Məhsulun adı" maxLength={160}/><input value={price} onChange={(e) => setPrice(e.target.value)} type="number" min="0.01" step="0.01" placeholder="Qiymət (₼)"/><select value={storeId} onChange={(e) => setStoreId(e.target.value)}><option value="">Mağaza seç (istəyə bağlı)</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select><button disabled={busy || !productName.trim() || !price} onClick={() => void savePrice()}>{busy ? "Saxlanılır…" : "Qiyməti yadda saxla"}</button></div> : <div className="tool-form"><h3>Çeki şəkildən oxu</h3><p className="small-muted">Şəkil cihazda OCR edilir. Nəticə yadda saxlanmazdan əvvəl redaktə və yoxlama mümkündür.</p><input type="file" accept="image/*" capture="environment" onChange={(e) => void runOcr(e.target.files?.[0])}/>{fileName && <p className="small-muted">{fileName}</p>}<div className="receipt-meta"><input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)}/><input value={receiptTotal} onChange={(e) => setReceiptTotal(e.target.value)} type="number" min="0" step="0.01" placeholder="Çekin cəmi ₼"/></div><textarea value={ocrText} onChange={(e) => { setOcrText(e.target.value); setReceiptLines(e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => ({ raw_name: s, line_total: null }))); }} placeholder="OCR mətni burada görünəcək…" rows={5}/><p className="small-muted">{receiptLines.length} sətir tanınıb. Sətirləri düzəltmək üçün OCR mətnini redaktə et.</p><button disabled={busy || !ocrText.trim() || receiptLines.length === 0} onClick={() => void saveReceipt()}>{busy ? "Emal edilir…" : "Çeki yadda saxla"}</button></div>}
+    {tab === "price" ? <div className="tool-form"><h3>Mağaza qiymətini qeydə al</h3><p className="small-muted">Qiymətlər ailə daxilində saxlanılır və sonradan müqayisə edilə bilər.</p><input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Məhsulun adı" maxLength={160}/><input value={price} onChange={(e) => setPrice(e.target.value)} type="number" min="0.01" step="0.01" placeholder="Qiymət (₼)"/><select value={storeId} onChange={(e) => setStoreId(e.target.value)}><option value="">Mağaza seç (istəyə bağlı)</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select><button disabled={busy || !productName.trim() || !price} onClick={() => void savePrice()}>{busy ? "Saxlanılır…" : "Qiyməti yadda saxla"}</button></div> : <div className="tool-form"><h3>Çeki şəkildən oxu</h3><p className="small-muted">Qalereyadan şəkil seç və ya kameranı aç. OCR cihazda işləyir; yadda saxlamazdan əvvəl nəticəni yoxla.</p>
+      <input ref={galleryRef} className="file-hidden" type="file" accept="image/*" onChange={(e) => { void runOcr(e.target.files?.[0]); e.currentTarget.value = ""; }}/>
+      <input ref={cameraRef} className="file-hidden" type="file" accept="image/*" capture="environment" onChange={(e) => { void runOcr(e.target.files?.[0]); e.currentTarget.value = ""; }}/>
+      <div className="receipt-source-actions"><button type="button" className="secondary-tool-button" disabled={busy} onClick={() => galleryRef.current?.click()}>Şəkli qalereyadan seç</button><button type="button" className="secondary-tool-button" disabled={busy} onClick={() => cameraRef.current?.click()}>Kamera ilə çək</button></div>
+      {fileName && <p className="small-muted">{fileName}</p>}<select value={storeId} onChange={(e) => setStoreId(e.target.value)}><option value="">Mağaza seç (istəyə bağlı)</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select><div className="receipt-meta"><input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)}/><input value={receiptTotal} onChange={(e) => setReceiptTotal(e.target.value)} type="number" min="0" step="0.01" placeholder="Çekin cəmi ₼"/></div><textarea value={ocrText} onChange={(e) => { setOcrText(e.target.value); setReceiptLines(e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => ({ raw_name: s, line_total: null }))); }} placeholder="OCR mətni burada görünəcək…" rows={5}/><p className="small-muted">{receiptLines.length} sətir tanınıb. Mətni redaktə edib sonra yadda saxla.</p><button disabled={busy || !ocrText.trim() || receiptLines.length === 0} onClick={() => void saveReceipt()}>{busy ? "Emal edilir…" : "Çeki yadda saxla"}</button></div>}
     {notice && <p className="tool-notice">{notice}</p>}
   </section>;
 }
