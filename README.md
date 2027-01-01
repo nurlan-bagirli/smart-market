@@ -52,7 +52,7 @@ A family-first grocery shopping PWA for Azerbaijan.
 
 ## Family setup
 
-The first signed-in user creates a household in the app. The initial release supports one owner-created household flow. Adding the second family member securely is the next onboarding step; do not manually disable RLS or expose the database to make sharing work.
+The first signed-in user creates a household in the app. The owner can create a single-use invitation link from the shopping screen and send it to the second family member. The link expires after seven days; the invited person signs in with their own email and the invitation is accepted automatically. Only a hash of the invitation token is stored in the database.
 
 ## Environment variables
 
@@ -67,4 +67,4 @@ See `.env.example`. Only the Supabase project URL and publishable key belong in 
 
 ## Status
 
-Early MVP scaffold. Not production-ready until the SQL has been reviewed and tested against a real Supabase project, email authentication has been configured, and the second-member invitation flow has been implemented.
+Early MVP scaffold. Not production-ready until the SQL has been reviewed and tested against a real Supabase project, email authentication and redirect URLs have been configured, and the family invitation flow has been exercised with two separate accounts.
