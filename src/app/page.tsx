@@ -121,7 +121,7 @@ export default function Home() {
   async function openList(selected: ShoppingList) {
     if (!supabase || selected.id === list?.id) return;
     setBusy(true);
-    const { data, error } = await supabase.from("shopping_list_items").select("id, name, quantity, unit, is_purchased, created_at").eq("list_id", selected.id).order("created_at", { ascending: false });
+    const { data, error } = await supabase.from("shopping_list_items").select("id, name, quantity, unit, unit_price, is_purchased, created_at").eq("list_id", selected.id).order("created_at", { ascending: false });
     if (error) setNotice(error.message);
     else { setList(selected); setItems((data ?? []) as ShoppingItem[]); setFilter("all"); setSearch(""); }
     setBusy(false);
