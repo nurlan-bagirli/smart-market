@@ -7,6 +7,7 @@ import BarcodeScanner from "./barcode-scanner";
 import { createLocalOcrWorker } from "@/lib/ocr";
 import { createClient } from "@/lib/supabase/client";
 import { parseProductLabel, parseQrPrice, shoppingUnits } from "@/lib/market";
+import {prepareShelfPhoto,readShelfLabel} from "@/lib/shelf-ocr";
 
 type Candidate = {value:number;label:string};
 type ProductDraft = {name:string;price:string;unit:string};
@@ -23,23 +24,6 @@ async function lookupCode(householdId:string,code:string) {
   const history=await client.from("price_observations").select("price,observed_at,stores(name)").eq("household_id",householdId).eq("product_id",lookup.data.product_id).order("observed_at",{ascending:false}).limit(3);
   return {name:product?.name??"",unit:product?.default_unit??"ədəd",message:product?"Məhsul kataloqdan tapıldı.":"",
     history:((history.data??[]) as unknown as {price:number;observed_at:string;stores:{name:string}|null}[]).map(row=>({value:Number(row.price),label:"Əvvəlki qeyd · "+(row.stores?.name??"Mağaza qeyd edilməyib")+" · "+new Date(row.observed_at).toLocaleDateString("az-AZ",{timeZone:"Asia/Baku"})}))};
-}
-
-async function preparePhoto(file:File) {
-  if((file.type&&!file.type.startsWith("image/"))||file.size>20*1024*1024)throw Error("20 MB-dan kiçik şəkil seç.");
-  const url=URL.createObjectURL(file);
-  try{
-    const image=await new Promise<HTMLImageElement>((resolve,reject)=>{
-      const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error("Şəkil açıla bilmədi. JPG və ya PNG seç."));img.src=url;
-    });
-    const canvas=document.createElement("canvas");
-    const scale=Math.min(4,2400/Math.max(image.naturalWidth,image.naturalHeight));
-    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
-    const ctx=canvas.getContext("2d");
-    if(!ctx)throw Error("Şəkil hazırlana bilmədi.");
-    ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
-    return canvas;
-  }finally{URL.revokeObjectURL(url);}
 }
 
 export default function ProductAddCapture({householdId,initialFile,onApply,onClose}:Props){
@@ -90,81 +74,19 @@ export default function ProductAddCapture({householdId,initialFile,onApply,onClo
     let deadline:ReturnType<typeof setTimeout>|undefined;
     const start=window.setTimeout(()=>{void (async()=>{
       try{
-        const canvas=await preparePhoto(file);
+        const canvas=await prepareShelfPhoto(file);
         if(!active)return;
         let scanned="";
         try{scanned=new BrowserMultiFormatReader().decodeFromCanvas(canvas).getText().trim().slice(0,4096);}catch{/* Photo need not contain a barcode */}
         let text="";
         let ocrFailed=false;
+        let parsed=parseProductLabel("");
+        let visualPreferred:number|null=null;
         try{
           worker=await createLocalOcrWorker("aze+rus+eng");
           if(!active)return;
-          const {PSM}=await import("tesseract.js");
-          const read=async(image:HTMLCanvasElement,mode:typeof PSM.SPARSE_TEXT|typeof PSM.SINGLE_BLOCK)=>{
-            await worker!.setParameters({tessedit_pageseg_mode:mode});
-            const result=await worker!.recognize(image);
-            return result.data.text.trim();
-          };
-          const enhance=(top:number)=>{
-            const out=document.createElement("canvas");
-            const y=Math.round(canvas.height*top);
-            out.width=canvas.width;out.height=canvas.height-y;
-            const ctx=out.getContext("2d")!;
-            ctx.drawImage(canvas,0,y,out.width,out.height,0,0,out.width,out.height);
-            const pixels=ctx.getImageData(0,0,out.width,out.height);
-            for(let i=0;i<pixels.data.length;i+=4){
-              const v=Math.max(pixels.data[i],pixels.data[i+1],pixels.data[i+2]);
-              const gray=Math.max(0,Math.min(255,(v-55)*1.5));
-              pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=gray;
-            }
-            ctx.putImageData(pixels,0,0);return out;
-          };
-          const passes=async()=>{
-            text=await read(canvas,PSM.SPARSE_TEXT);
-            if(!active)return;
-            const first=parseProductLabel(text);
-            if(!first.name||!first.prices.length){
-              const extra=await read(enhance(0),PSM.SPARSE_TEXT);
-              text=[text,extra].filter(Boolean).join("\n");
-            }
-            if(!active)return;
-            const second=parseProductLabel(text);
-            if(!second.name||!second.prices.length){
-              const extra=await read(enhance(0.28),PSM.SINGLE_BLOCK);
-              text=[text,extra].filter(Boolean).join("\n");
-            }
-            if(!active)return;
-            if(!parseProductLabel(text).prices.length){
-              await worker!.setParameters({tessedit_char_whitelist:"0123456789.,",tessedit_pageseg_mode:PSM.SINGLE_LINE});
-              // Tight crops, grayscale contrast and white padding preserve condensed price glyphs.
-              for(const [x,y,w,h] of [[0.51,0.58,0.36,0.30],[0.52,0.59,0.34,0.30],[0.30,0.72,0.21,0.18],[0.48,0.52,0.49,0.40],[0.28,0.65,0.27,0.30],[0,0.50,1,0.50]]){
-                if(!active)return;
-                const crop=document.createElement("canvas");
-                const cw=Math.max(1,Math.round(canvas.width*w)),ch=Math.max(1,Math.round(canvas.height*h));
-                const scale=Math.max(1,Math.min(3,600/cw));
-                const iw=Math.round(cw*scale),ih=Math.round(ch*scale),pad=30;
-                crop.width=iw+pad*2;crop.height=ih+pad*2;
-                const ctx=crop.getContext("2d")!;
-                ctx.fillStyle="#fff";ctx.fillRect(0,0,crop.width,crop.height);
-                ctx.drawImage(canvas,Math.round(canvas.width*x),Math.round(canvas.height*y),cw,ch,pad,pad,iw,ih);
-                const p=ctx.getImageData(pad,pad,iw,ih);
-                let lo=255,hi=0;
-                for(let i=0;i<p.data.length;i+=4){
-                  const v=Math.round(.299*p.data[i]+.587*p.data[i+1]+.114*p.data[i+2]);
-                  p.data[i]=p.data[i+1]=p.data[i+2]=v;lo=Math.min(lo,v);hi=Math.max(hi,v);
-                }
-                for(let i=0;i<p.data.length;i+=4){
-                  const v=Math.round(255*(p.data[i]-lo)/Math.max(1,hi-lo));
-                  p.data[i]=p.data[i+1]=p.data[i+2]=v;
-                }
-                ctx.putImageData(p,pad,pad);
-                const result=await worker!.recognize(crop);
-                const value=result.data.text.trim();
-                if(result.data.confidence>=35&&/^\d{1,6}[.,]\d{2}$/.test(value))text+="\n"+value;
-              }
-            }
-          };
-          await Promise.race([passes(),new Promise<never>((_,reject)=>{deadline=setTimeout(()=>reject(Error("OCR vaxtı bitdi.")),120000);})]);
+          const result=await Promise.race([readShelfLabel(canvas,worker,true,()=>active),new Promise<never>((_,reject)=>{deadline=setTimeout(()=>reject(Error("OCR vaxtı bitdi.")),90000);})]);
+          text=result.text;parsed=result.parsed;visualPreferred=result.preferred;
         }catch{ocrFailed=true;}
         finally{if(deadline)clearTimeout(deadline);if(worker){await worker.terminate().catch(()=>{});worker=null;}}
         if(!active)return;
@@ -173,7 +95,6 @@ export default function ProductAddCapture({householdId,initialFile,onApply,onClo
           const digits=text.split(/\r?\n/).map(line=>line.trim().replace(/\s/g,"")).find(line=>/^\d{8,14}$/.test(line));
           if(digits)scanned=digits;
         }
-        const parsed=parseProductLabel(text);
         const found=await lookupCode(householdId,scanned).catch(()=>({name:"",unit:"ədəd",history:[] as Candidate[],message:"Kataloq axtarışı alınmadı."}));
         if(!active)return;
         const explicit=parseQrPrice(scanned);
@@ -181,10 +102,9 @@ export default function ProductAddCapture({householdId,initialFile,onApply,onClo
         setCode(scanned);setOcrText(text);setName(found.name||parsed.name);
         setUnit(parsed.unit!=="ədəd"?parsed.unit:options.length?"ədəd":found.unit);
         setNameCandidates([...new Set([found.name,...parsed.names].filter(Boolean))]);setPrices(options);setHistory(found.history);
-        const repeated=options.map(option=>({option,count:text.split(/\r?\n/).filter(line=>line.trim().replace(",",".")===option.value.toFixed(2)).length})).sort((a,b)=>b.count-a.count);
-        const preferred=options.length===1?options[0]:repeated[0]?.count>=2&&repeated[0].count>(repeated[1]?.count??0)?repeated[0].option:null;
+        const preferred=visualPreferred!==null?options.find(option=>option.value===visualPreferred):options.length===1?options[0]:null;
         if(preferred)setPrice(String(preferred.value));
-        setMessage([found.message,ocrFailed?"Etiketin OCR oxunuşu alınmadı. Yenidən çək və ya əl ilə yaz.":!parsed.name&&!found.name?"Məhsulun adı aydın oxunmadı. Əl ilə yaz.":"Məhsulun adını yoxla.",options.length>1?(preferred?"Təkrar oxunan qiymət seçildi; etiketlə müqayisə et.":"Bir neçə mümkün qiymət var; uyğun olanı seç."):options.length===1?"Oxunan qiyməti etiketlə müqayisə et.":"Cari qiymət tapılmadı; qiyməti əl ilə yaza bilərsən."].filter(Boolean).join(" "));
+        setMessage([found.message,ocrFailed?"Etiketin OCR oxunuşu alınmadı. Yenidən çək və ya əl ilə yaz.":!parsed.name&&!found.name?"Məhsulun adı aydın oxunmadı. Əl ilə yaz.":"Məhsulun adını yoxla.",options.length>1?(preferred?"Şəkildəki əsas qiymət seçildi; etiketlə müqayisə et.":"Bir neçə mümkün qiymət var; uyğun olanı seç."):options.length===1?"Oxunan qiyməti etiketlə müqayisə et.":"Cari qiymət tapılmadı; qiyməti əl ilə yaza bilərsən."].filter(Boolean).join(" "));
       }catch(error){if(active)setMessage(error instanceof Error?error.message:"Şəkil oxunmadı.");}
       finally{if(active)setBusy(false);}
     })();},0);
@@ -218,3 +138,4 @@ export default function ProductAddCapture({householdId,initialFile,onApply,onClo
     </>}
   </section></div>;
 }
+

@@ -5,7 +5,8 @@ import { Camera, ScanBarcode, ImagePlus, X } from "lucide-react";
 import { createLocalOcrWorker } from "@/lib/ocr";
 import { createClient } from "@/lib/supabase/client";
 import BarcodeScanner from "./barcode-scanner";
-import { parsePriceCandidates, parseQrPrice, shoppingPriceQuote, standardPriceUnit, type PriceBasis } from "@/lib/market";
+import {prepareShelfPhoto,readShelfLabel} from "@/lib/shelf-ocr";
+import { parseQrPrice, shoppingPriceQuote, standardPriceUnit, type PriceBasis } from "@/lib/market";
 
 type Candidate={value:number;label:string};
 type Item={id:string;name:string;quantity:number;unit:string;unit_price:number|null};
@@ -55,20 +56,15 @@ export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item
     setBusy(true);setNotice("Qiymət etiketi oxunur…");setCandidates([]);setPrice("");setOcrText("");setBasis(defaultBasis);
     let worker:Awaited<ReturnType<typeof createLocalOcrWorker>>|null=null;
     try{
-      const bitmap=await createImageBitmap(file);
-      const canvas=document.createElement("canvas");
-      const scale=Math.min(2,2400/Math.max(bitmap.width,bitmap.height));
-      canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
-      const ctx=canvas.getContext("2d");
-      if(!ctx){bitmap.close();throw Error("Şəkil açıla bilmədi.");}
-      ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
-      const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error("Şəkil hazırlana bilmədi.")),"image/png"));
+      const canvas=await prepareShelfPhoto(file);
       worker=await createLocalOcrWorker("eng");
-      const result=await worker.recognize(blob);
-      setOcrText(result.data.text.trim());
-      const found=parsePriceCandidates(result.data.text);
-      setCandidates(found);if(found.length===1)setPrice(String(found[0].value));
-      setNotice(found.length?"Mümkün qiymətləri etiketlə yoxla. Düzgün məbləği seç və təsdiqlə.":"Qiymət aydın oxunmadı. Yenidən yaxın çək və ya əl ilə daxil et.");
+      let timeout:ReturnType<typeof setTimeout>|undefined;
+      try{
+        const result=await Promise.race([readShelfLabel(canvas,worker,false),new Promise<never>((_,reject)=>{timeout=setTimeout(()=>reject(Error("OCR vaxtı bitdi.")),90000);})]);
+        setOcrText(result.text);setCandidates(result.parsed.prices);
+        if(result.preferred!==null)setPrice(String(result.preferred));
+        setNotice(result.parsed.prices.length?"Oxunan qiyməti etiketlə yoxla və təsdiqlə.":"Qiymət aydın oxunmadı. Yenidən yaxın çək və ya əl ilə daxil et.");
+      }finally{if(timeout)clearTimeout(timeout);}
     }catch(error){setNotice(error instanceof Error?error.message:"OCR xətası. Qiyməti əl ilə daxil et.");}
     finally{if(worker)await worker.terminate().catch(()=>{});setBusy(false);}
   }
@@ -108,3 +104,4 @@ export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item
     <button className="primary-button capture-save" disabled={!valid||busy||saving} onClick={()=>void save()}>{saving?"Saxlanılır…":"Qiyməti təsdiqlə və yaz"}</button>
   </section></div>;
 }
+
