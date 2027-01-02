@@ -13,8 +13,9 @@ export default function BarcodeScanner({ onDetected, onClose }: { onDetected: (c
     let controls: { stop: () => void } | undefined;
     void reader.decodeFromVideoDevice(undefined, videoRef.current!, (result, _err, ctrl) => {
       controls = ctrl;
+      if (!active) { ctrl.stop(); return; }
       if (active && result) { active = false; ctrl.stop(); onDetected(result.getText()); }
-    }).catch((e: unknown) => setError(e instanceof Error ? e.message : "Kamera açıla bilmədi."));
+    }).then(ctrl=>{controls=ctrl;if(!active)ctrl.stop();}).catch((e: unknown) => {if(active)setError(e instanceof Error ? e.message : "Kamera açıla bilmədi.");});
     return () => { active = false; controls?.stop(); };
   }, [onDetected]);
   return <div className="scanner-backdrop"><section className="scanner-card">

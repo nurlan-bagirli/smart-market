@@ -1,4 +1,4 @@
-const CACHE_NAME = "smart-market-static-v2";
+const CACHE_NAME = "smart-market-static-v3";
 const BASE_PATH = new URL(".", self.registration.scope).pathname.replace(/\/$/, "");
 const STATIC_ASSETS = [BASE_PATH + "/icon.svg", BASE_PATH + "/manifest.webmanifest"];
 
@@ -7,7 +7,7 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 self.addEventListener("activate", (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))));
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith("smart-market-static-") && key !== CACHE_NAME).map((key) => caches.delete(key)))));
   self.clients.claim();
 });
 self.addEventListener("fetch", (event) => {
