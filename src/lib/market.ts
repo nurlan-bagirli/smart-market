@@ -98,3 +98,26 @@ export function parseQrPrice(code:string):number|null {
   const match=value.match(/^(?:qiym[əe]t|price|unit_price)\s*[:=]?\s*(\d+(?:[.,]\d{1,2})?)\s*(AZN|₼|manat)$/iu);
   return match?explicitPrice(match[1],match[2]):null;
 }
+
+export type PriceBasis = "unit" | "standard" | "total";
+export function standardPriceUnit(unit:string):"kq"|"litr"|null {
+  return unit==="qram"?"kq":unit==="ml"?"litr":null;
+}
+/** Round each line to qəpik before summing; quantity has three decimal places. */
+export function shoppingLineTotal(quantity:number,unitPrice:number) {
+  return Math.round(Math.round(unitPrice*100)*Math.round(quantity*1000)/1000)/100;
+}
+/** Preserve physical quantity when a gram/ml product is quoted per kilogram/litre. */
+export function shoppingPriceQuote(quantity:number,unit:string,entered:number,basis:PriceBasis) {
+  const standard=standardPriceUnit(unit);
+  const convert=Boolean(standard)&&(basis==="standard"||basis==="total");
+  const nextQuantity=convert?quantity/1000:quantity;
+  const nextUnit=convert?standard!:unit;
+  const unitPrice=basis==="total"?Math.round(entered/nextQuantity*100)/100:entered;
+  const precisionOk=Math.abs(nextQuantity*1000-Math.round(nextQuantity*1000))<0.000001;
+  const valid=Number.isFinite(entered)&&entered>=0&&Math.abs(entered*100-Math.round(entered*100))<0.000001&&
+    Number.isFinite(nextQuantity)&&nextQuantity>=0.001&&nextQuantity<10000000&&precisionOk&&
+    Number.isFinite(unitPrice)&&unitPrice>=0&&unitPrice<10000000000&&Math.abs(unitPrice*100-Math.round(unitPrice*100))<0.000001&&
+    (basis!=="standard"||Boolean(standard));
+  return {quantity:nextQuantity,unit:nextUnit,unitPrice,total:valid?shoppingLineTotal(nextQuantity,unitPrice):NaN,valid};
+}

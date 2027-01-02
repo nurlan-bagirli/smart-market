@@ -5,12 +5,12 @@ import { Camera, ScanBarcode, ImagePlus, X } from "lucide-react";
 import { createLocalOcrWorker } from "@/lib/ocr";
 import { createClient } from "@/lib/supabase/client";
 import BarcodeScanner from "./barcode-scanner";
-import { parsePriceCandidates, parseQrPrice } from "@/lib/market";
+import { parsePriceCandidates, parseQrPrice, shoppingPriceQuote, standardPriceUnit, type PriceBasis } from "@/lib/market";
 
 type Candidate={value:number;label:string};
 type Item={id:string;name:string;quantity:number;unit:string;unit_price:number|null};
 
-export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item:Item;householdId:string;onSave:(price:number)=>Promise<boolean>;onClose:()=>void}) {
+export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item:Item;householdId:string;onSave:(price:number,quantity:number,unit:string)=>Promise<boolean>;onClose:()=>void}) {
   const [scan,setScan]=useState(false);
   const [busy,setBusy]=useState(false);
   const [saving,setSaving]=useState(false);
@@ -19,13 +19,15 @@ export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item
   const [notice,setNotice]=useState("");
   const [ocrText,setOcrText]=useState("");
   const [code,setCode]=useState("");
-  const [totalMode,setTotalMode]=useState(false);
+  const standardUnit=standardPriceUnit(item.unit);
+  const defaultBasis:PriceBasis=standardUnit?"standard":"unit";
+  const [basis,setBasis]=useState<PriceBasis>(item.unit_price===null?defaultBasis:"unit");
   const gallery=useRef<HTMLInputElement>(null);
   const camera=useRef<HTMLInputElement>(null);
   const client=createClient();
 
   const onCode=useCallback(async(raw:string)=>{
-    setScan(false);setBusy(true);setNotice("");setCandidates([]);setOcrText("");setPrice("");
+    setScan(false);setBusy(true);setNotice("");setCandidates([]);setOcrText("");setPrice("");setBasis(defaultBasis);
     const scanned=raw.trim().slice(0,4096);setCode(scanned);
     try {
       const explicit=parseQrPrice(scanned);
@@ -45,12 +47,12 @@ export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item
       setCandidates(options);
       setNotice(productName+" üçün əvvəlki qiymətlər tapıldı. Bunlar cari rəf qiyməti deyil; uyğun olanı seç və yoxla.");
     } finally {setBusy(false);}
-  },[client,householdId]);
+  },[client,householdId,defaultBasis]);
 
   async function recognize(file?:File) {
     if(!file)return;
     if(!file.type.startsWith("image/")||file.size>20*1024*1024){setNotice("20 MB-dan kiçik şəkil seç.");return;}
-    setBusy(true);setNotice("Qiymət etiketi oxunur…");setCandidates([]);setPrice("");setOcrText("");
+    setBusy(true);setNotice("Qiymət etiketi oxunur…");setCandidates([]);setPrice("");setOcrText("");setBasis(defaultBasis);
     let worker:Awaited<ReturnType<typeof createLocalOcrWorker>>|null=null;
     try{
       const bitmap=await createImageBitmap(file);
@@ -73,12 +75,12 @@ export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item
 
   const entered=price.trim()?Number(price.trim().replace(",",".")):NaN;
   const quantity=Number(item.quantity);
-  const unitPrice=totalMode?Math.round(entered/quantity*100)/100:entered;
-  const valid=Number.isFinite(unitPrice)&&unitPrice>=0&&unitPrice<10000000000&&Math.abs(unitPrice*100-Math.round(unitPrice*100))<0.000001;
+  const quote=shoppingPriceQuote(quantity,item.unit,entered,basis);
+  const {unitPrice,valid}=quote;
   async function save(){
     if(!valid)return;
     setSaving(true);
-    try{if(await onSave(unitPrice))onClose();else setNotice("Qiymət saxlanılmadı. Yenidən cəhd et.");}
+    try{if(await onSave(unitPrice,quote.quantity,quote.unit))onClose();else setNotice("Qiymət saxlanılmadı. Yenidən cəhd et.");}
     finally{setSaving(false);}
   }
   if(scan)return <BarcodeScanner allowQr onDetected={onCode} onClose={()=>setScan(false)}/>;
@@ -97,9 +99,11 @@ export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item
     {candidates.length>0&&<div className="capture-candidates">{candidates.map((c,i)=><button key={i} onClick={()=>setPrice(String(c.value))} aria-pressed={Number(price.replace(",","."))===c.value}><strong>{c.value.toFixed(2)} ₼</strong><small>{c.label}</small></button>)}</div>}
     {ocrText&&<details><summary>OCR mətni</summary><pre>{ocrText.slice(0,2000)}</pre></details>}
     <label className="capture-field">Məbləğ (₼)<input aria-label="Oxunan qiymət" inputMode="decimal" value={price} onChange={e=>setPrice(e.target.value)} placeholder="Məsələn, 1,49" disabled={busy||saving}/></label>
-    {quantity!==1&&<label className="capture-field">Etiketdəki məbləğ<select value={totalMode?"total":"unit"} onChange={e=>setTotalMode(e.target.value==="total")}><option value="unit">Vahid üçün (₼/{item.unit})</option><option value="total">Bu məhsulun ümumi qiyməti</option></select></label>}
-    {valid&&<div className="capture-preview"><strong>{unitPrice.toFixed(2)} ₼/{item.unit}</strong><span>Cəmi: {(unitPrice*quantity).toFixed(2)} ₼</span></div>}
-    {totalMode&&valid&&Math.abs(unitPrice*quantity-entered)>0.005&&<p className="small-muted">Vahid qiyməti qəpiyə yuvarlaqlaşdırılır, cəmdə fərq yarana bilər.</p>}
+    {(quantity!==1||standardUnit)&&<label className="capture-field">Etiketdəki məbləğ<select aria-label="Qiymətin ölçü vahidi" value={basis} onChange={e=>setBasis(e.target.value as PriceBasis)}>{standardUnit&&<option value="standard">1 {standardUnit} üçün (₼/{standardUnit})</option>}<option value="unit">1 {item.unit} üçün (₼/{item.unit})</option><option value="total">Bu məhsulun ümumi qiyməti</option></select></label>}
+    {valid&&<div className="capture-preview"><strong>{unitPrice.toFixed(2)} ₼/{quote.unit}</strong><span>Cəmi: {quote.total.toFixed(2)} ₼</span></div>}
+    {valid&&quote.unit!==item.unit&&<p className="small-muted">{quantity} {item.unit} = {quote.quantity} {quote.unit}. Qiymət və ekvivalent miqdar birlikdə saxlanılacaq.</p>}
+    {basis==="total"&&valid&&Math.abs(quote.total-entered)>0.005&&<p className="small-muted">Vahid qiymət qəpiyə yuvarlaqlaşdırılır, cəmdə fərq yarana bilər.</p>}
+    {!valid&&price.trim()&&quote.unit!==item.unit&&quote.quantity<0.001&&<p className="small-muted">Miqdar çevirmə üçün çox kiçikdir. Cari ölçü vahidini seç.</p>}
     {notice&&<p role="status" className="notice">{notice}</p>}
     <button className="primary-button capture-save" disabled={!valid||busy||saving} onClick={()=>void save()}>{saving?"Saxlanılır…":"Qiyməti təsdiqlə və yaz"}</button>
   </section></div>;

@@ -5,7 +5,7 @@ import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import Link from "next/link";
 import { Check, LogOut, Plus, Search, ShoppingBasket, Sparkles, Trash2, X, ChartNoAxesColumnIncreasing, Tags, UsersRound, Share2, Camera } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import { bakuDate, parseShoppingEntry, shoppingUnits } from "@/lib/market";
+import { bakuDate, parseShoppingEntry, shoppingUnits, shoppingLineTotal } from "@/lib/market";
 import ItemPriceCapture from "@/components/item-price-capture";
 import BarcodeScanner from "@/components/barcode-scanner";
 import PriceReceiptTools from "@/components/price-receipt-tools";
@@ -256,14 +256,16 @@ export default function Home() {
     setScannerOpen(false);
   }
 
-  async function updateItemPrice(item: ShoppingItem, value: string):Promise<boolean> {
+  async function updateItemPrice(item: ShoppingItem, value: string, nextQuantity=Number(item.quantity), nextUnit=item.unit):Promise<boolean> {
     if (!supabase || !list || !isTodayList) return false;
     const nextPrice = value.trim() === "" ? null : Number(value.trim().replace(",","."));
     if (nextPrice !== null && (!Number.isFinite(nextPrice) || nextPrice < 0 || nextPrice>=10000000000 || Math.abs(nextPrice*100-Math.round(nextPrice*100))>0.000001)) { setNotice("Qiyməti düzgün daxil et (maksimum iki onluq rəqəm)."); return false; }
-    if (nextPrice === item.unit_price) return true;
-    const { error } = await supabase.from("shopping_list_items").update({ unit_price: nextPrice, updated_at:new Date().toISOString() }).eq("id",item.id).eq("list_id",list.id).eq("household_id",household!.id).select("id").single();
+    if (!Number.isFinite(nextQuantity)||nextQuantity<0.001||nextQuantity>=10000000||Math.abs(nextQuantity*1000-Math.round(nextQuantity*1000))>0.000001) {setNotice("Miqdar düzgün deyil.");return false;}
+    const quantityChanged=nextQuantity!==Number(item.quantity)||nextUnit!==item.unit;
+    if (nextPrice === item.unit_price&&!quantityChanged) return true;
+    const { error } = await supabase.from("shopping_list_items").update({ unit_price: nextPrice, ...(quantityChanged?{quantity:nextQuantity,unit:nextUnit}:{}), updated_at:new Date().toISOString() }).eq("id",item.id).eq("list_id",list.id).eq("household_id",household!.id).eq("quantity",item.quantity).eq("unit",item.unit).select("id").single();
     if (error) {setNotice(error.message);return false;}
-    setItems(rows=>rows.map(row=>row.id===item.id?{...row,unit_price:nextPrice}:row));return true;
+    setItems(rows=>rows.map(row=>row.id===item.id?{...row,unit_price:nextPrice,...(quantityChanged?{quantity:nextQuantity,unit:nextUnit}:{})}:row));return true;
   }
 
   async function toggleItem(item: ShoppingItem) {
@@ -312,7 +314,7 @@ export default function Home() {
   const activeCount = items.filter((item) => !item.is_purchased).length;
   const doneCount = items.length - activeCount;
   const pricedItems = items.filter(item => item.unit_price !== null);
-  const estimatedTotal = pricedItems.reduce((sum, item) => sum + (item.unit_price ?? 0) * item.quantity, 0);
+  const estimatedTotal = pricedItems.reduce((sum, item) => sum + shoppingLineTotal(Number(item.quantity),Number(item.unit_price ?? 0)), 0);
   const currentDate = new Date();
   const todayKey = bakuDate(currentDate);
   const isTodayList = list?.list_date === todayKey;
@@ -354,7 +356,7 @@ export default function Home() {
         </div>}
       </form>
       <div className="list-toolbar"><div className="filter-tabs"><button className={filter === "all" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("all")}>Hamısı <span>{items.length}</span></button><button className={filter === "active" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("active")}>Alınacaq <span>{activeCount}</span></button><button className={filter === "done" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("done")}>Alınıb <span>{doneCount}</span></button></div><label className="search-box"><Search size={16} /><input aria-label="Siyahıda axtar" placeholder="Axtar..." value={search} onChange={(e) => setSearch(e.target.value)} /><X size={14} className={search ? "clear-search visible" : "clear-search"} onClick={() => setSearch("")} /></label></div>
-      <div className="items-list">{busy && items.length === 0 ? <div className="empty-state">Siyahı yüklənir...</div> : visibleItems.length === 0 ? <div className="empty-state"><div className="empty-icon"><ShoppingBasket size={25} /></div><strong>{search ? "Uyğun məhsul tapılmadı" : filter === "done" ? "Hələ alınmış məhsul yoxdur" : "Siyahı hələ boşdur"}</strong><p>{search ? "Axtarış sözünü dəyiş." : "İlk məhsulu yuxarıdakı xanadan əlavə et."}</p></div> : visibleItems.map((item) => <div className={item.is_purchased ? "item-row purchased" : "item-row"} key={item.id}><button className="check-button" disabled={!isTodayList || busy} onClick={() => void toggleItem(item)} aria-label={item.is_purchased ? "Alınmayıb kimi işarələ" : "Alınıb kimi işarələ"}>{item.is_purchased && <Check size={15} strokeWidth={3} />}</button><div className="item-main"><span className="item-name">{item.name}</span></div><span className="item-quantity">{item.quantity} <small>{item.unit}</small></span><div className="item-price-cell"><div className="item-price-input-wrap"><input aria-label={item.name + " vahid qiyməti"} type="number" min="0" step="0.01" inputMode="decimal" placeholder="₼" defaultValue={item.unit_price ?? ""} key={item.id + "-" + String(item.unit_price)} disabled={!isTodayList || busy} onBlur={(e) => void updateItemPrice(item, e.target.value)} /><button className="item-camera-button" disabled={!isTodayList||busy} title="Qiyməti skan et" aria-label={item.name+" qiymətini skan et"} onClick={()=>setCaptureItem(item)}><Camera size={18}/></button></div><small>{item.unit_price === null ? "qiymət yoxdur" : (item.unit_price * item.quantity).toFixed(2) + " ₼"}</small></div><button className="list-action-button" disabled={!isTodayList || busy} onClick={()=>setEditItem(item)} aria-label={item.name+" redaktə et"}>✎</button><button className="delete-button" disabled={!isTodayList || busy} onClick={() => void removeItem(item.id)} aria-label={item.name + " məhsulunu sil"}><Trash2 size={17} /></button></div>)}</div>
+      <div className="items-list">{busy && items.length === 0 ? <div className="empty-state">Siyahı yüklənir...</div> : visibleItems.length === 0 ? <div className="empty-state"><div className="empty-icon"><ShoppingBasket size={25} /></div><strong>{search ? "Uyğun məhsul tapılmadı" : filter === "done" ? "Hələ alınmış məhsul yoxdur" : "Siyahı hələ boşdur"}</strong><p>{search ? "Axtarış sözünü dəyiş." : "İlk məhsulu yuxarıdakı xanadan əlavə et."}</p></div> : visibleItems.map((item) => <div className={item.is_purchased ? "item-row purchased" : "item-row"} key={item.id}><button className="check-button" disabled={!isTodayList || busy} onClick={() => void toggleItem(item)} aria-label={item.is_purchased ? "Alınmayıb kimi işarələ" : "Alınıb kimi işarələ"}>{item.is_purchased && <Check size={15} strokeWidth={3} />}</button><div className="item-main"><span className="item-name">{item.name}</span></div><span className="item-quantity">{item.quantity} <small>{item.unit}</small></span><div className="item-price-cell"><div className="item-price-input-wrap"><input aria-label={item.name + " vahid qiyməti"} type="number" min="0" step="0.01" inputMode="decimal" placeholder="₼" defaultValue={item.unit_price ?? ""} key={item.id + "-" + String(item.unit_price)} disabled={!isTodayList || busy} onBlur={(e) => void updateItemPrice(item, e.target.value)} /><button className="item-camera-button" disabled={!isTodayList||busy} title="Qiyməti skan et" aria-label={item.name+" qiymətini skan et"} onClick={()=>setCaptureItem(item)}><Camera size={18}/></button></div><small>{item.unit_price === null ? "qiymət yoxdur" : shoppingLineTotal(Number(item.quantity),Number(item.unit_price)).toFixed(2) + " ₼"}</small></div><button className="list-action-button" disabled={!isTodayList || busy} onClick={()=>setEditItem(item)} aria-label={item.name+" redaktə et"}>✎</button><button className="delete-button" disabled={!isTodayList || busy} onClick={() => void removeItem(item.id)} aria-label={item.name + " məhsulunu sil"}><Trash2 size={17} /></button></div>)}</div>
       {notice && <div className="notice inline-notice"><Sparkles size={16} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Bildirişi bağla"><X size={15} /></button></div>}
       {inviteLink && <div className="invite-link-row"><span>Dəvət linki</span><input readOnly value={inviteLink} onFocus={(e) => e.currentTarget.select()} /><button onClick={() => void navigator.clipboard.writeText(inviteLink)}>Kopyala</button></div>}
       <p className="small-muted price-coverage">{pricedItems.length}/{items.length} məhsulun qiyməti məlumdur. Qiymətsiz məhsullar cəmə daxil deyil.</p>
@@ -364,7 +366,7 @@ export default function Home() {
     {visited.has("prices") && <div hidden={section!=="prices"}><PriceReceiptTools key={household.id} householdId={household.id} userId={user.id} onReceiptSaved={()=>{}} /></div>}
     {visited.has("household") && <div hidden={section!=="household"}><HouseholdTools key={household.id} householdId={household.id} userId={user.id} active={section==="household"}/></div>}
     {visited.has("insights") && <div hidden={section!=="insights"}><AdvancedInsights key={household.id} householdId={household.id} userId={user.id} active={section==="insights"}/></div>}
-    {captureItem&&isTodayList&&<ItemPriceCapture item={captureItem} householdId={household.id} onSave={price=>updateItemPrice(captureItem,String(price))} onClose={()=>setCaptureItem(null)}/>}
+    {captureItem&&isTodayList&&<ItemPriceCapture item={captureItem} householdId={household.id} onSave={(price,quantity,unit)=>updateItemPrice(captureItem,String(price),quantity,unit)} onClose={()=>setCaptureItem(null)}/>}
     {scannerOpen && <BarcodeScanner onDetected={handleBarcode} onClose={() => setScannerOpen(false)} />}
     <footer className="app-footer"><span>SMART MARKET · PRO</span></footer>
   </main>;
