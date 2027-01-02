@@ -69,7 +69,10 @@ export function parsePriceCandidates(text:string):PriceCandidate[] {
     const value=Number(raw.replace(",","."));
     if(Number.isFinite(value)&&value>=0&&value<10000000000&&Math.abs(value*100-Math.round(value*100))<0.000001&&!candidates.has(value)) candidates.set(value,{value,label});
   }
-  const normalized=text.replace(/\u00a0/g," ").replace(/\r/g,"");
+  const normalized=text.replace(/\u00a0/g," ").replace(/\r/g,"")
+    .replace(/([0-9]+)([⁰¹²³⁴⁵⁶⁷⁸⁹]{2})(?![⁰¹²³⁴⁵⁶⁷⁸⁹])/gu,(_m,whole,cents)=>whole+"."+Array.from(cents as string).map(ch=>"⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(ch)).join(""))
+    .replace(/(\d{1,7})\s*manat\s+(\d{1,2})\s*q[əe]pik/giu,(_m,whole,cents)=>whole+"."+cents.padStart(2,"0")+" AZN")
+    .replace(/(?:^|\n)\s*(\d{1,6})\s*\n\s*([.,]\d{2})\s*(AZN|₼|manat)(?=\s|$)/giu,(_m,whole,cents,mark)=>"\n"+whole+cents+" "+mark);
   const currency=/(?:AZN|₼|MANAT)/iu;
   for(const line of normalized.split("\n")) {
     // A shelf price may be printed as large manat digits and two smaller qəpik digits.
@@ -81,7 +84,7 @@ export function parsePriceCandidates(text:string):PriceCandidate[] {
       add(match[1],currency.test(line)?"Valyuta olan sətir":"Mümkün qiymət");
     }
   }
-  return [...candidates.values()].slice(0,12);
+  return [...candidates.values()].sort((a,b)=>Number(b.label==="Valyuta ilə")-Number(a.label==="Valyuta ilə")).slice(0,12);
 }
 /** Do not interpret arbitrary barcode digits or URL IDs as prices. */
 export function parseQrPrice(code:string):number|null {
