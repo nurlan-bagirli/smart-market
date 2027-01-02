@@ -148,5 +148,9 @@ export function parseProductLabel(text:string) {
     name=name.replace(/\s+\d{1,7}[.,]\d{2}$/,"").trim();
     if(/\p{L}{2}/u.test(name)&&!names.includes(name))names.push(name);
   }
-  return {name:names[0]??"",names:names.slice(0,6),prices,unit};
+  const ranked=names.filter(n=>!/^["'\s]*(?:m[əa]hdud\s+sayda|limited stock|\d{1,2}[-–]\d{1,2}\s+\p{L}+|\p{L}{1,4})$/iu.test(n)).sort((a,b)=>{
+    const score=(n:string)=>Math.min(40,(n.match(/\p{L}/gu)||[]).length)+Math.min(3,n.split(/\s+/).length)*4;
+    return score(b)-score(a);
+  });
+  return {name:ranked[0]??"",names:ranked.slice(0,6),prices,unit};
 }
