@@ -20,6 +20,11 @@ export default function AdvancedInsights({ householdId, userId }: { householdId:
   const [date, setDate] = useState(() => localDate(new Date()));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editAmount, setEditAmount] = useState("");
+  const [editCategory, setEditCategory] = useState("Ərzaq");
+  const [editNote, setEditNote] = useState("");
+  const [editDate, setEditDate] = useState("");
 
   const load = useCallback(async () => {
     const start = monthStart();
@@ -57,6 +62,29 @@ export default function AdvancedInsights({ householdId, userId }: { householdId:
     setBusy(false);
   }
 
+  function startEdit(row: Expense) {
+    setEditingId(row.id);
+    setEditAmount(String(row.amount));
+    setEditCategory(row.category);
+    setEditNote(row.note ?? "");
+    setEditDate(row.spent_on);
+  }
+
+  async function saveEdit(id: string) {
+    const value = Number(editAmount);
+    if (!Number.isFinite(value) || value <= 0 || !editDate || !editCategory.trim()) {
+      setNotice("Məbləğ, kateqoriya və tarix düzgün daxil edilməlidir.");
+      return;
+    }
+    setBusy(true); setNotice("");
+    const { error } = await db.from("expense_entries").update({
+      amount: value, category: editCategory, note: editNote.trim() || null, spent_on: editDate
+    }).eq("id", id);
+    if (error) setNotice(error.message);
+    else { setEditingId(null); setNotice("Xərc yeniləndi."); await load(); }
+    setBusy(false);
+  }
+
   async function removeExpense(id: string) {
     const { error } = await db.from("expense_entries").delete().eq("id", id);
     if (error) setNotice(error.message);
@@ -82,7 +110,7 @@ export default function AdvancedInsights({ householdId, userId }: { householdId:
     </form>
     <div className="advanced-columns">
       <div><h3 className="advanced-subtitle">Kateqoriyalar</h3>{Object.keys(categoryTotals).length ? Object.entries(categoryTotals).sort((a,b)=>b[1]-a[1]).map(([key,value])=><div className="advanced-category" key={key}><span>{key}</span><strong>{money(value)}</strong></div>) : <p className="small-muted">Bu ay əl ilə xərc daxil edilməyib.</p>}</div>
-      <div><h3 className="advanced-subtitle">Son xərclər</h3>{expenses.length ? expenses.slice(0,8).map(row=><div className="advanced-category" key={row.id}><span><strong>{row.category}</strong><small>{row.spent_on}{row.note ? " · "+row.note : ""}</small></span><strong>{money(Number(row.amount))}<button className="advanced-delete" onClick={()=>void removeExpense(row.id)} aria-label="Xərci sil">×</button></strong></div>) : <p className="small-muted">Xərc tarixçəsi boşdur.</p>}</div>
+      <div><h3 className="advanced-subtitle">Son xərclər</h3>{expenses.length ? expenses.slice(0,8).map(row=><div className="advanced-expense-row" key={row.id}>{editingId === row.id ? <div className="advanced-edit-form"><input aria-label="Məbləğ" type="number" min="0.01" step="0.01" value={editAmount} onChange={event=>setEditAmount(event.target.value)} /><select aria-label="Kateqoriya" value={editCategory} onChange={event=>setEditCategory(event.target.value)}><option>Ərzaq</option><option>Məişət</option><option>Nəqliyyat</option><option>Sağlamlıq</option><option>Digər</option></select><input aria-label="Tarix" type="date" value={editDate} onChange={event=>setEditDate(event.target.value)} /><input aria-label="Qeyd" value={editNote} onChange={event=>setEditNote(event.target.value)} placeholder="Qeyd" maxLength={240}/><div><button className="expense-action" disabled={busy} onClick={()=>void saveEdit(row.id)}>Yadda saxla</button><button className="expense-action muted-action" onClick={()=>setEditingId(null)}>Ləğv et</button></div></div> : <><span><strong>{row.category}</strong><small>{row.spent_on}{row.note ? " · "+row.note : ""}</small></span><strong>{money(Number(row.amount))}<button className="advanced-edit" onClick={()=>startEdit(row)} aria-label="Xərci redaktə et">✎</button><button className="advanced-delete" onClick={()=>{if(window.confirm("Bu xərci silmək istəyirsən?")) void removeExpense(row.id);}} aria-label="Xərci sil">×</button></strong></>}</div>) : <p className="small-muted">Xərc tarixçəsi boşdur.</p>}</div>
     </div>
     {notice && <p className="tool-notice">{notice}</p>}
     <p className="small-muted">Qeyd: çek xərcləri yalnız saxlanmış çeklərdən, əlavə xərclər isə bu bölməyə əl ilə daxil etdiyin qeydlərdən hesablanır. Eyni xərci hər iki yerdə daxil etmə.</p>
