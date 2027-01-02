@@ -30,6 +30,8 @@ export default function Home() {
   const [householdName, setHouseholdName] = useState("Bizim ailə");
   const [list, setList] = useState<ShoppingList | null>(null);
   const [listHistory, setListHistory] = useState<ShoppingList[]>([]);
+  const [editingListTitle, setEditingListTitle] = useState(false);
+  const [listTitleDraft, setListTitleDraft] = useState("");
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [draft, setDraft] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -117,6 +119,45 @@ export default function Home() {
     }).subscribe();
     return () => { void supabase.removeChannel(channel); };
   }, [supabase, list?.id]);
+
+  async function renameList() {
+    if (!supabase || !list || !listTitleDraft.trim()) return;
+    const title = listTitleDraft.trim().slice(0, 100);
+    const { data, error } = await supabase.from("shopping_lists").update({ title }).eq("id", list.id).select("id, household_id, title, list_date, is_active").single();
+    if (error) setNotice(error.message);
+    else {
+      const renamed = data as ShoppingList;
+      setList(renamed);
+      setListHistory(rows => rows.map(row => row.id === renamed.id ? renamed : row));
+      setEditingListTitle(false);
+      setNotice("Siyahının adı yeniləndi.");
+    }
+  }
+
+  async function deleteList(selected: ShoppingList) {
+    if (!supabase || !household || !user) return;
+    const isCurrent = selected.id === list?.id;
+    if (!window.confirm(isCurrent ? "Bugünkü siyahını və içindəki məhsulları silmək istəyirsən? Boş yeni siyahı yaradılacaq." : "Bu siyahını və bütün məhsullarını silmək istəyirsən?")) return;
+    setBusy(true); setNotice("");
+    const { error: itemDeleteError } = await supabase.from("shopping_list_items").delete().eq("list_id", selected.id);
+    if (itemDeleteError) { setNotice(itemDeleteError.message); setBusy(false); return; }
+    const { error: listDeleteError } = await supabase.from("shopping_lists").delete().eq("id", selected.id);
+    if (listDeleteError) { setNotice(listDeleteError.message); setBusy(false); return; }
+    const remaining = listHistory.filter(row => row.id !== selected.id);
+    setListHistory(remaining);
+    if (isCurrent) {
+      const { data: replacement, error: createError } = await supabase.from("shopping_lists").insert({
+        household_id: household.id, title: "Alış-veriş · " + new Date().toLocaleDateString("az-AZ"),
+        list_date: selected.list_date, created_by: user.id, is_active: true
+      }).select("id, household_id, title, list_date, is_active").single();
+      if (createError) { setList(null); setItems([]); setNotice("Siyahı silindi, yeni boş siyahı yaradılmadı: " + createError.message); }
+      else {
+        const fresh = replacement as ShoppingList;
+        setList(fresh); setItems([]); setListHistory(rows => [fresh, ...rows]); setNotice("Siyahı silindi və boş siyahı yaradıldı.");
+      }
+    } else setNotice("Tarixi siyahı silindi.");
+    setBusy(false);
+  }
 
   async function openList(selected: ShoppingList) {
     if (!supabase || selected.id === list?.id) return;
@@ -226,7 +267,7 @@ export default function Home() {
     <header className="topbar"><Link className="brand" href="/"><span className="brand-mark small"><ShoppingBasket size={20} /></span><span>smart<span className="brand-light">market</span></span></Link><div className="topbar-right"><span className="household-pill"><span className="online-dot" />{household.name}</span><button className="invite-button" onClick={() => void createInvite()} disabled={busy}>+ Ailə üzvü dəvət et</button><button className="icon-button" onClick={signOut} title="Hesabdan çıx" aria-label="Hesabdan çıx"><LogOut size={18} /></button></div></header>
     <section className="welcome"><div><p className="eyebrow">ORTAQ ALIŞ-VERİŞ SİYAHISI</p><h1>Salam! <span>Bu gün nə lazımdır?</span></h1><p className="muted">Siyahını ailənizlə birlikdə yeniləyin.</p></div><div className="welcome-icon"><ShoppingBasket size={34} /></div></section>
     <section className="stats-grid"><div className="stat-card"><span className="stat-label">Alınacaq</span><strong>{activeCount}</strong><span className="stat-foot">məhsul</span></div><div className="stat-card"><span className="stat-label">Alınıb</span><strong>{doneCount}</strong><span className="stat-foot">məhsul</span></div><div className="stat-card accent-stat"><span className="stat-label">Ümumi</span><strong>{items.length}</strong><span className="stat-foot">siyahıda</span></div></section>
-    <section className="list-panel"><div className="panel-heading"><div><div className="title-row"><h2>{list?.title ?? "Alış-veriş siyahısı"}</h2><span className="live-badge"><span /> canlı</span></div><p className="muted small-muted">Dəyişikliklər ailə üzvlərinə real vaxtda ötürülür.</p></div><button className="help-button" title="MVP haqqında" onClick={() => setNotice("İlkin versiyada ortaq siyahı və canlı sinxronizasiya var. Barkod, çek OCR və qiymət analitikası növbəti mərhələlərdə əlavə ediləcək.")}><CircleHelp size={19} /></button></div>
+    <section className="list-panel"><div className="panel-heading"><div><div className="title-row">{editingListTitle ? <form className="list-rename-form" onSubmit={event => { event.preventDefault(); void renameList(); }}><input aria-label="Siyahının adı" value={listTitleDraft} onChange={event => setListTitleDraft(event.target.value)} maxLength={100} autoFocus /><button type="submit" disabled={!listTitleDraft.trim()}>Yadda saxla</button><button type="button" onClick={() => setEditingListTitle(false)}>Ləğv et</button></form> : <><h2>{list?.title ?? "Alış-veriş siyahısı"}</h2><button className="list-action-button" disabled={!isTodayList || busy} onClick={() => { setListTitleDraft(list?.title ?? ""); setEditingListTitle(true); }} aria-label="Siyahının adını dəyiş">Adı dəyiş</button><button className="list-action-button danger" disabled={busy} onClick={() => list && void deleteList(list)} aria-label="Siyahını sil">Siyahını sil</button></>}<span className="live-badge"><span /> canlı</span></div><p className="muted small-muted">Dəyişikliklər ailə üzvlərinə real vaxtda ötürülür.</p></div><button className="help-button" title="MVP haqqında" onClick={() => setNotice("İlkin versiyada ortaq siyahı və canlı sinxronizasiya var. Barkod, çek OCR və qiymət analitikası növbəti mərhələlərdə əlavə ediləcək.")}><CircleHelp size={19} /></button></div>
       <div className="list-date-row"><label>Alış-veriş tarixçəsi ({listHistory.length}) <select value={list?.id ?? ""} onChange={(e) => { const selected = listHistory.find((row) => row.id === e.target.value); if (selected) void openList(selected); }}>{listHistory.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select></label><span>{list?.list_date ?? ""}</span></div>
       {!isTodayList && <p className="history-readonly">Tarixi siyahıya baxırsan. Dəyişiklik etmək üçün bugünkü siyahını seç.</p>}
       <form className="add-form" onSubmit={addItem}><button type="button" className="scan-button" disabled={!isTodayList} onClick={() => setScannerOpen(true)} title="Barkod skan et">▦</button><div className="add-input-wrap"><Plus size={19} /><input aria-label="Məhsulun adı" placeholder="Məsələn, süd, pomidor, yumurta..." value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={160} /></div><input className="quantity-input" aria-label="Miqdar" type="number" min="0.001" step="0.001" value={quantity} onChange={(e) => setQuantity(e.target.value)} /><select className="unit-select" aria-label="Ölçü vahidi" value={unit} onChange={(e) => setUnit(e.target.value)}><option>ədəd</option><option>kq</option><option>qram</option><option>litr</option><option>paket</option><option>qab</option></select><input className="item-price-input" aria-label="Vahid qiyməti (AZN)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="₼" value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} /><button className="add-button" disabled={busy || !draft.trim() || !isTodayList}><Plus size={20} /><span>Əlavə et</span></button></form>
