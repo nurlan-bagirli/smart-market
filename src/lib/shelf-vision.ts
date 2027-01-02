@@ -45,7 +45,7 @@ export function findPriceRegions(pixels:Uint8Array,w:number,h:number):PriceRegio
     const parts=glyphs(pixels,w,h,t,polarity).sort((a,b)=>a.x-b.x);
     const groups:{box:Box;count:number;size:number}[]=[];
     for(const g of parts){
-      let group=groups.find(s=>{
+      const group=groups.find(s=>{
         const b=s.box,gap=g.x-right(b),ratio=g.h/s.size;
         return ratio>=.68&&ratio<=1.45&&gap>=-g.w*.5&&gap<=s.size*.30&&Math.abs((g.y+g.h/2)-(b.y+b.h/2))<=s.size*.27;
       });
