@@ -181,8 +181,10 @@ export default function ProductAddCapture({householdId,initialFile,onApply,onClo
         setCode(scanned);setOcrText(text);setName(found.name||parsed.name);
         setUnit(parsed.unit!=="ədəd"?parsed.unit:options.length?"ədəd":found.unit);
         setNameCandidates([...new Set([found.name,...parsed.names].filter(Boolean))]);setPrices(options);setHistory(found.history);
-        if(options.length===1)setPrice(String(options[0].value));
-        setMessage([found.message,ocrFailed?"Etiketin OCR oxunuşu alınmadı. Yenidən çək və ya əl ilə yaz.":!parsed.name&&!found.name?"Məhsulun adı aydın oxunmadı. Əl ilə yaz.":"Məhsulun adını yoxla.",options.length>1?"Bir neçə mümkün qiymət var; uyğun olanı seç.":options.length===1?"Oxunan qiyməti etiketlə müqayisə et.":"Cari qiymət tapılmadı; qiyməti əl ilə yaza bilərsən."].filter(Boolean).join(" "));
+        const repeated=options.map(option=>({option,count:text.split(/\r?\n/).filter(line=>line.trim().replace(",",".")===option.value.toFixed(2)).length})).sort((a,b)=>b.count-a.count);
+        const preferred=options.length===1?options[0]:repeated[0]?.count>=2&&repeated[0].count>(repeated[1]?.count??0)?repeated[0].option:null;
+        if(preferred)setPrice(String(preferred.value));
+        setMessage([found.message,ocrFailed?"Etiketin OCR oxunuşu alınmadı. Yenidən çək və ya əl ilə yaz.":!parsed.name&&!found.name?"Məhsulun adı aydın oxunmadı. Əl ilə yaz.":"Məhsulun adını yoxla.",options.length>1?(preferred?"Təkrar oxunan qiymət seçildi; etiketlə müqayisə et.":"Bir neçə mümkün qiymət var; uyğun olanı seç."):options.length===1?"Oxunan qiyməti etiketlə müqayisə et.":"Cari qiymət tapılmadı; qiyməti əl ilə yaza bilərsən."].filter(Boolean).join(" "));
       }catch(error){if(active)setMessage(error instanceof Error?error.message:"Şəkil oxunmadı.");}
       finally{if(active)setBusy(false);}
     })();},0);
