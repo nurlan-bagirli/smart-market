@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 type Expense = { id: string; amount: number | string; category: string; note: string | null; spent_on: string };
-type Receipt = { total: number | string | null; purchase_date: string | null };
+type Receipt = { id: string; total: number | string | null; purchase_date: string | null };
 
 const localDate = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const monthStart = () => { const d = new Date(); return localDate(new Date(d.getFullYear(), d.getMonth(), 1)); };
@@ -13,7 +13,11 @@ const money = (value: number) => new Intl.NumberFormat("az-AZ", { style: "curren
 export default function AdvancedInsights({ householdId, userId }: { householdId: string; userId: string }) {
   const db = useMemo(() => createClient(), []);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [receiptSpend, setReceiptSpend] = useState(0);
+  const [editingReceiptId, setEditingReceiptId] = useState<string | null>(null);
+  const [editReceiptTotal, setEditReceiptTotal] = useState("");
+  const [editReceiptDate, setEditReceiptDate] = useState("");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("Ərzaq");
   const [note, setNote] = useState("");
@@ -30,11 +34,13 @@ export default function AdvancedInsights({ householdId, userId }: { householdId:
     const start = monthStart();
     const [e, r] = await Promise.all([
       db.from("expense_entries").select("id,amount,category,note,spent_on").eq("household_id", householdId).gte("spent_on", start).order("spent_on", { ascending: false }),
-      db.from("receipts").select("total,purchase_date").eq("household_id", householdId).gte("purchase_date", start + "T00:00:00")
+      db.from("receipts").select("id,total,purchase_date").eq("household_id", householdId).gte("purchase_date", start + "T00:00:00").order("purchase_date", { ascending: false })
     ]);
     if (e.error || r.error) setNotice(e.error?.message ?? r.error?.message ?? "Analitika yüklənmədi.");
     setExpenses((e.data ?? []) as Expense[]);
-    setReceiptSpend(((r.data ?? []) as Receipt[]).reduce((sum, row) => sum + Number(row.total ?? 0), 0));
+    const receiptRows = (r.data ?? []) as Receipt[];
+    setReceipts(receiptRows);
+    setReceiptSpend(receiptRows.reduce((sum, row) => sum + Number(row.total ?? 0), 0));
   }, [db, householdId]);
 
   useEffect(() => {
@@ -85,6 +91,42 @@ export default function AdvancedInsights({ householdId, userId }: { householdId:
     setBusy(false);
   }
 
+  function startReceiptEdit(row: Receipt) {
+    setEditingReceiptId(row.id);
+    setEditReceiptTotal(String(row.total ?? ""));
+    setEditReceiptDate(row.purchase_date ? localDate(new Date(row.purchase_date)) : localDate(new Date()));
+  }
+
+  async function saveReceiptEdit(id: string) {
+    const value = Number(editReceiptTotal);
+    if (!Number.isFinite(value) || value < 0 || !editReceiptDate) {
+      setNotice("Çekin məbləği və tarixi düzgün daxil edilməlidir.");
+      return;
+    }
+    setBusy(true); setNotice("");
+    const { error } = await db.from("receipts").update({
+      total: value,
+      purchase_date: new Date(editReceiptDate + "T12:00:00").toISOString()
+    }).eq("id", id).eq("household_id", householdId);
+    if (error) setNotice(error.message);
+    else { setEditingReceiptId(null); setNotice("Çek yeniləndi."); await load(); }
+    setBusy(false);
+  }
+
+  async function removeReceipt(id: string) {
+    setBusy(true); setNotice("");
+    const { error: itemError } = await db.from("receipt_items").delete().eq("receipt_id", id).eq("household_id", householdId);
+    if (itemError) {
+      setNotice("Çekin məhsul sətirləri silinmədi; çek saxlanıldı. " + itemError.message);
+      setBusy(false);
+      return;
+    }
+    const { error } = await db.from("receipts").delete().eq("id", id).eq("household_id", householdId);
+    if (error) setNotice("Məhsul sətirləri silindi, amma çek silinmədi. Yenidən yoxla: " + error.message);
+    else { setNotice("Çek və ona aid məhsul sətirləri silindi."); await load(); }
+    setBusy(false);
+  }
+
   async function removeExpense(id: string) {
     const { error } = await db.from("expense_entries").delete().eq("id", id);
     if (error) setNotice(error.message);
@@ -108,6 +150,17 @@ export default function AdvancedInsights({ householdId, userId }: { householdId:
       <input value={note} onChange={event => setNote(event.target.value)} placeholder="Qeyd (istəyə bağlı)" maxLength={240} />
       <button disabled={busy || !amount}>{busy ? "Saxlanılır…" : "Xərci əlavə et"}</button>
     </form>
+    <h3 className="advanced-subtitle">Saxlanmış çeklər</h3>
+    {receipts.length ? receipts.slice(0, 12).map(row => <div className="advanced-expense-row" key={row.id}>
+      {editingReceiptId === row.id ? <div className="advanced-edit-form">
+        <input aria-label="Çekin məbləği" type="number" min="0" step="0.01" value={editReceiptTotal} onChange={event => setEditReceiptTotal(event.target.value)} />
+        <input aria-label="Çekin tarixi" type="date" value={editReceiptDate} onChange={event => setEditReceiptDate(event.target.value)} />
+        <div><button className="expense-action" disabled={busy} onClick={() => void saveReceiptEdit(row.id)}>Yadda saxla</button><button className="expense-action muted-action" disabled={busy} onClick={() => setEditingReceiptId(null)}>Ləğv et</button></div>
+      </div> : <>
+        <span><strong>Çek</strong><small>{row.purchase_date ? localDate(new Date(row.purchase_date)) : "Tarix yoxdur"}</small></span>
+        <strong>{money(Number(row.total ?? 0))}<button className="advanced-edit" disabled={busy} onClick={() => startReceiptEdit(row)} aria-label="Çeki redaktə et">✎</button><button className="advanced-delete" disabled={busy} onClick={() => { if (window.confirm("Bu çeki və ona aid bütün məhsul sətirlərini silmək istəyirsən?")) void removeReceipt(row.id); }} aria-label="Çeki sil">×</button></strong>
+      </>}
+    </div>) : <p className="small-muted">Bu ay saxlanmış çek yoxdur.</p>}
     <div className="advanced-columns">
       <div><h3 className="advanced-subtitle">Kateqoriyalar</h3>{Object.keys(categoryTotals).length ? Object.entries(categoryTotals).sort((a,b)=>b[1]-a[1]).map(([key,value])=><div className="advanced-category" key={key}><span>{key}</span><strong>{money(value)}</strong></div>) : <p className="small-muted">Bu ay əl ilə xərc daxil edilməyib.</p>}</div>
       <div><h3 className="advanced-subtitle">Son xərclər</h3>{expenses.length ? expenses.slice(0,8).map(row=><div className="advanced-expense-row" key={row.id}>{editingId === row.id ? <div className="advanced-edit-form"><input aria-label="Məbləğ" type="number" min="0.01" step="0.01" value={editAmount} onChange={event=>setEditAmount(event.target.value)} /><select aria-label="Kateqoriya" value={editCategory} onChange={event=>setEditCategory(event.target.value)}><option>Ərzaq</option><option>Məişət</option><option>Nəqliyyat</option><option>Sağlamlıq</option><option>Digər</option></select><input aria-label="Tarix" type="date" value={editDate} onChange={event=>setEditDate(event.target.value)} /><input aria-label="Qeyd" value={editNote} onChange={event=>setEditNote(event.target.value)} placeholder="Qeyd" maxLength={240}/><div><button className="expense-action" disabled={busy} onClick={()=>void saveEdit(row.id)}>Yadda saxla</button><button className="expense-action muted-action" onClick={()=>setEditingId(null)}>Ləğv et</button></div></div> : <><span><strong>{row.category}</strong><small>{row.spent_on}{row.note ? " · "+row.note : ""}</small></span><strong>{money(Number(row.amount))}<button className="advanced-edit" onClick={()=>startEdit(row)} aria-label="Xərci redaktə et">✎</button><button className="advanced-delete" onClick={()=>{if(window.confirm("Bu xərci silmək istəyirsən?")) void removeExpense(row.id);}} aria-label="Xərci sil">×</button></strong></>}</div>) : <p className="small-muted">Xərc tarixçəsi boşdur.</p>}</div>
