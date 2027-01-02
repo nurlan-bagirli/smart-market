@@ -121,3 +121,32 @@ export function shoppingPriceQuote(quantity:number,unit:string,entered:number,ba
     (basis!=="standard"||Boolean(standard));
   return {quantity:nextQuantity,unit:nextUnit,unitPrice,total:valid?shoppingLineTotal(nextQuantity,unitPrice):NaN,valid};
 }
+
+
+/** A shelf label is a suggestion. Never turn a barcode number, date, or weight into a name or price. */
+export function parseProductLabel(text:string) {
+  const lines=text.replace(/\r/g,"").split("\n").map(line=>line.replace(/\s+/g," ").trim()).filter(Boolean);
+  const unit=/(?:\/\s*|per\s+)(?:kq|kg|кг)(?!\p{L})|(?:kq|kg|кг)\s*(?:üçün|ucun)/iu.test(text)?"kq":
+    /(?:\/\s*|per\s+)(?:litr|litre|liter|lt|l|л)(?!\p{L})|(?:litr|litre|liter)\s*(?:üçün|ucun)/iu.test(text)?"litr":"ədəd";
+  // Exclude obvious date, stock-code, and percentage rows before extracting decimal amounts.
+  const pricingLines=lines.filter(line=>!/(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2})/.test(line)&&
+    !/^(?:barkod|barcode|ean|sku|kod|artikul|артикул|штрихкод|tarix|date|istehsal|son istifadə|valid|expiry)\b/iu.test(line));
+  const prices=parsePriceCandidates(pricingLines.join("\n").replace(/(?<![\d.,])\d+(?:[.,]\d+)?\s*(?:kq|kg|qram|gr|g|litr|litre|liter|lt|l|ml|ədəd|pcs|кг|г|л|мл)(?!\p{L})/giu," "));
+  const names:string[]=[];
+  for(const line of pricingLines){
+    let name=line
+      .replace(/\b\d{8,18}\b/g," ")
+      // Strip currency amounts without altering a pack size (e.g. 1.5 L).
+      .replace(/(?:AZN|₼|manat)\s*\d+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?\s*(?:AZN|₼|manat)(?:\s*\/\s*[\p{L}]+)?/giu," ")
+      .replace(/\s+/g," ").replace(/^[\s:|*_=–—-]+|[\s:|*_=–—-]+$/g,"").trim();
+    if(/^\d{1,7}[.,]\d{2}$/.test(name)||!/\p{L}{2}/u.test(name)||name.length>160)continue;
+    if(/^(?:qiym[əe]t|price|цена|endirim|aksiya|kampaniya|discount|sale|köhnə|yeni qiym[əe]t|əvvəlki|qəpik|manat|azn|cəmi|total|ə?dv|bonus|kartla|nağd|diskaunt|məhsulun adı|barkod|barcode|ean|sku|kod|tarix|date|artikul|штрихкод|çəki|miqdar|weight|net weight|made in|istehsal|son istifadə)(?:\b|[\s:])/iu.test(name+" "))continue;
+    if(/^(?:\d+(?:[.,]\d+)?\s*)?(?:kq|kg|qram|gr|g|litr|litre|lt|l|ml|ədəd|pcs|кг|г|л|мл)(?:\s*\/\s*\p{L}+)?$/iu.test(name))continue;
+    // A line that contains only a pricing unit, not a product, is not a name.
+    if(/^(?:1\s*)?(?:kq|kg|litr|lt|l|ədəd)\s+(?:üçün|ucun)$/iu.test(name))continue;
+    // On the same line, an unmarked trailing decimal may be the price, not a pack size.
+    name=name.replace(/\s+\d{1,7}[.,]\d{2}$/,"").trim();
+    if(/\p{L}{2}/u.test(name)&&!names.includes(name))names.push(name);
+  }
+  return {name:names[0]??"",names:names.slice(0,6),prices,unit};
+}

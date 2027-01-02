@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import Link from "next/link";
-import { Check, LogOut, Plus, Search, ShoppingBasket, Sparkles, Trash2, X, ChartNoAxesColumnIncreasing, Tags, UsersRound, Share2, Camera } from "lucide-react";
+import { Check, LogOut, Plus, Search, ShoppingBasket, Sparkles, Trash2, X, ChartNoAxesColumnIncreasing, Tags, UsersRound, Share2, Camera, ScanBarcode, ImagePlus } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { bakuDate, parseShoppingEntry, shoppingUnits, shoppingLineTotal } from "@/lib/market";
 import ItemPriceCapture from "@/components/item-price-capture";
-import BarcodeScanner from "@/components/barcode-scanner";
+import ProductAddCapture from "@/components/product-add-capture";
 import PriceReceiptTools from "@/components/price-receipt-tools";
 import HouseholdTools from "@/components/household-tools";
 import AdvancedInsights from "@/components/advanced-insights";
@@ -41,8 +41,10 @@ export default function Home() {
   const [unit, setUnit] = useState("ədəd");
   const [showDetails,setShowDetails] = useState(false);
   const [manualQuantity,setManualQuantity] = useState(false);
-  const parsedDraft = parseShoppingEntry(draft);
+  const [literalName, setLiteralName] = useState(false);
+  const parsedDraft = literalName ? {name:draft.trim(),valid:draft.trim().length>0&&draft.trim().length<=160,detected:false} : parseShoppingEntry(draft);
   function changeDraft(value:string) {
+    if(literalName){setDraft(value);if(!value.trim()){setLiteralName(false);setManualQuantity(false);setQuantity("1");setUnit("ədəd");setItemPrice("");}return;}
     const parsed=parseShoppingEntry(value);
     const before=parseShoppingEntry(draft);
     if(parsed.detected) {
@@ -56,7 +58,9 @@ export default function Home() {
   }
   const [filter, setFilter] = useState<"all" | "active" | "done">("all");
   const [search, setSearch] = useState("");
-  const [scannerOpen, setScannerOpen] = useState(false);
+  const [addCapture, setAddCapture] = useState<{file:File|null}|null>(null);
+  const addCamera = useRef<HTMLInputElement>(null);
+  const addGallery = useRef<HTMLInputElement>(null);
   const [section, setSection] = useState<"shopping" | "prices" | "household" | "insights">("shopping");
   const [visited,setVisited]=useState<Set<string>>(()=>new Set(["shopping"]));
   function selectSection(id: typeof section) {setSection(id);setVisited(prev=>new Set([...prev,id]));}
@@ -234,26 +238,20 @@ export default function Home() {
     event.preventDefault();
     if (!supabase || !user || !household || !list || !draft.trim()) return;
     if (!isTodayList) { setNotice("Tarixi siyahı yalnız baxış üçündür. Bugünkü siyahını seç."); return; }
-    const parsed = parseShoppingEntry(draft);
+    const parsed = parsedDraft;
     const amount = Number(quantity.trim().replace(",","."));
     if (!parsed.name || parsed.name.length > 160 || (!manualQuantity && !parsed.valid) || !Number.isFinite(amount) || amount < 0.001 || amount >= 10000000 || ((quantity.trim().split(/[.,]/)[1]??"").length > 3)) { setNotice("Məhsul adını və miqdarı yoxla (ən çox 3 onluq rəqəm)."); return; }
-    const price = itemPrice.trim() === "" ? null : Number(itemPrice);
-    if (price !== null && (!Number.isFinite(price) || price < 0 || price >= 10000000000)) { setNotice("Vahid qiyməti düzgün daxil et."); return; }
+    const price = itemPrice.trim() === "" ? null : Number(itemPrice.trim().replace(",", "."));
+    if (price !== null && (!Number.isFinite(price) || price < 0 || price >= 10000000000 || Math.abs(price*100-Math.round(price*100))>0.000001)) { setNotice("Vahid qiyməti düzgün daxil et (ən çox iki onluq rəqəm)."); return; }
     setBusy(true);
     const { data, error } = await supabase.from("shopping_list_items").insert({ household_id: household.id, list_id: list.id, name: parsed.name, quantity: amount, unit, unit_price: price, created_by: user.id }).select("id,name,quantity,unit,unit_price,is_purchased,created_at").single();
-    if (error) setNotice(error.message); else { setItems(rows => [data as ShoppingItem, ...rows.filter(row => row.id !== data.id)]); setDraft(""); setQuantity("1"); setUnit("ədəd"); setItemPrice(""); setManualQuantity(false); setShowDetails(false); setNotice(""); }
+    if (error) setNotice(error.message); else { setItems(rows => [data as ShoppingItem, ...rows.filter(row => row.id !== data.id)]); setDraft(""); setLiteralName(false); setQuantity("1"); setUnit("ədəd"); setItemPrice(""); setManualQuantity(false); setShowDetails(false); setNotice(""); }
     setBusy(false);
   }
 
-  async function handleBarcode(barcode: string) {
-    setScannerOpen(false);
-    if (!supabase || !household) return;
-    const { data } = await supabase.from("product_barcodes").select("products(name,default_unit)").eq("household_id",household.id).eq("barcode",barcode).maybeSingle();
-    const product = data?.products as unknown as { name: string; default_unit: string } | null;
-    if (product) { setDraft(product.name); setQuantity("1"); setUnit(product.default_unit); setManualQuantity(true); setNotice("Məhsul kataloqdan tapıldı."); return; }
-    setDraft(barcode); setQuantity("1"); setUnit("ədəd"); setManualQuantity(false);
-    setNotice("Barkod oxundu: " + barcode + ". Məhsulun adını daxil edib siyahıya əlavə edə bilərsən.");
-    setScannerOpen(false);
+  function applyCapturedProduct(product: {name:string;price:string;unit:string}) {
+    setDraft(product.name);setLiteralName(true);setQuantity("1");setUnit(product.unit);setItemPrice(product.price);setManualQuantity(true);setShowDetails(true);setAddCapture(null);
+    setNotice("Oxunan məlumatlar formaya yazıldı. Miqdarı və qiyməti yoxla, sonra məhsulu əlavə et.");
   }
 
   async function updateItemPrice(item: ShoppingItem, value: string, nextQuantity=Number(item.quantity), nextUnit=item.unit):Promise<boolean> {
@@ -344,8 +342,14 @@ export default function Home() {
       {!isTodayList && <p className="history-readonly">Tarixi siyahıya baxırsan. Dəyişiklik etmək üçün bugünkü siyahını seç.</p>}
       <form className="smart-add-form" onSubmit={addItem}>
         <div className="smart-add-main">
-          <button type="button" className="scan-button" disabled={!isTodayList} onClick={() => setScannerOpen(true)} title="Barkod skan et" aria-label="Barkod skan et">▦</button>
-          <div className="add-input-wrap"><Plus size={19}/><input aria-label="Məhsulun adı, miqdarı və vahidi" placeholder="Məsələn: un 0,5 kq" value={draft} onChange={e=>changeDraft(e.target.value)} maxLength={200} autoComplete="off" /></div>
+          <div className="product-add-sources" role="group" aria-label="Məhsulu şəkildən oxu">
+            <button type="button" className="scan-button" disabled={!isTodayList||busy} onClick={()=>setAddCapture({file:null})} title="Barkod skan et" aria-label="Barkod skan et"><ScanBarcode size={21}/></button>
+            <button type="button" className="scan-button" disabled={!isTodayList||busy} onClick={()=>addCamera.current?.click()} title="Qiymət etiketini çək" aria-label="Qiymət etiketini çək"><Camera size={21}/></button>
+            <button type="button" className="scan-button" disabled={!isTodayList||busy} onClick={()=>addGallery.current?.click()} title="Qalereyadan şəkil seç" aria-label="Qalereyadan şəkil seç"><ImagePlus size={21}/></button>
+          </div>
+          <input type="file" ref={addCamera} accept="image/*" capture="environment" hidden onChange={e=>{const file=e.target.files?.[0];if(file)setAddCapture({file});e.currentTarget.value="";}}/>
+          <input type="file" ref={addGallery} accept="image/*" hidden onChange={e=>{const file=e.target.files?.[0];if(file)setAddCapture({file});e.currentTarget.value="";}}/>
+          <div className="add-input-wrap"><input aria-label="Məhsulun adı, miqdarı və vahidi" placeholder="Məhsulun adı" value={draft} onChange={e=>changeDraft(e.target.value)} maxLength={literalName?160:200} autoComplete="off" /></div>
           <button className="add-button" aria-label="Məhsul əlavə et" disabled={busy || !draft.trim() || !isTodayList}><Plus size={20}/><span>Əlavə et</span></button>
         </div>
         <div className="smart-add-summary"><span aria-live="polite">{draft.trim() ? <><strong>{parsedDraft.name}</strong> · {quantity.replace(".",",")} {unit}{itemPrice.trim()&&" · "+itemPrice+" ₼"}</> : "Adı yaz, miqdar və vahidi özü tanısın."}</span><button type="button" className="smart-details-toggle" aria-expanded={showDetails} onClick={()=>setShowDetails(v=>!v)}>{showDetails?"Bağla":"Miqdar / qiymət"}</button></div>
@@ -367,7 +371,7 @@ export default function Home() {
     {visited.has("household") && <div hidden={section!=="household"}><HouseholdTools key={household.id} householdId={household.id} userId={user.id} active={section==="household"}/></div>}
     {visited.has("insights") && <div hidden={section!=="insights"}><AdvancedInsights key={household.id} householdId={household.id} userId={user.id} active={section==="insights"}/></div>}
     {captureItem&&isTodayList&&<ItemPriceCapture item={captureItem} householdId={household.id} onSave={(price,quantity,unit)=>updateItemPrice(captureItem,String(price),quantity,unit)} onClose={()=>setCaptureItem(null)}/>}
-    {scannerOpen && <BarcodeScanner onDetected={handleBarcode} onClose={() => setScannerOpen(false)} />}
+    {addCapture&&section==="shopping"&&isTodayList&&<ProductAddCapture key={household.id} householdId={household.id} initialFile={addCapture.file} onApply={applyCapturedProduct} onClose={()=>setAddCapture(null)}/>}
     <footer className="app-footer"><span>SMART MARKET · PRO</span></footer>
   </main>;
 }

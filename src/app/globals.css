@@ -211,3 +211,20 @@ progress::-moz-progress-bar{background:#357653;border-radius:99px}
 .smart-add-main .scan-button{grid-column:1;grid-row:1}
 .smart-add-main .add-input-wrap{grid-column:2;grid-row:1}
 .smart-add-main .add-button{grid-column:3;grid-row:1}
+
+/* New product source buttons: compact controls immediately left of the name. */
+.smart-add-main{grid-template-columns:auto minmax(0,1fr) auto}
+.product-add-sources{display:flex;gap:5px;grid-column:1;grid-row:1;align-items:stretch}
+.smart-add-main .product-add-sources .scan-button{grid-column:auto;grid-row:auto;min-width:0;width:42px;min-height:44px;display:grid;place-items:center;padding:0}
+.product-name-candidates{display:flex;flex-wrap:wrap;gap:5px}
+.product-name-candidates button{border:1px solid #d4e3d7;border-radius:8px;background:#f1f7f0;color:#285e42;padding:7px 9px;font-size:12px;text-align:left;overflow-wrap:anywhere;max-width:100%}
+.product-name-candidates button[aria-pressed=true]{border-color:#387c51;background:#e4f1e6}
+.product-capture-fields{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px}
+.product-capture-fields input,.product-capture-fields select{min-width:0;width:100%}
+@media(max-width:620px){
+  .smart-add-main{gap:5px}
+  .product-add-sources{gap:3px}
+  .smart-add-main .product-add-sources .scan-button{width:35px}
+  .smart-add-main .product-add-sources .scan-button svg{width:18px;height:18px}
+  .smart-add-main .add-input-wrap{padding:0 7px}
+}

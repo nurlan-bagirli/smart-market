@@ -1,0 +1,154 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Camera, ImagePlus, ScanBarcode, X } from "lucide-react";
+import { BrowserMultiFormatReader } from "@zxing/browser";
+import BarcodeScanner from "./barcode-scanner";
+import { createLocalOcrWorker } from "@/lib/ocr";
+import { createClient } from "@/lib/supabase/client";
+import { parseProductLabel, parseQrPrice, shoppingUnits } from "@/lib/market";
+
+type Candidate = {value:number;label:string};
+type ProductDraft = {name:string;price:string;unit:string};
+type Props = {householdId:string;initialFile:File|null;onApply:(draft:ProductDraft)=>void;onClose:()=>void};
+
+async function lookupCode(householdId:string,code:string) {
+  const empty={name:"",unit:"ədəd",history:[] as Candidate[],message:""};
+  if(!/^\d{8,14}$/.test(code))return empty;
+  const client=createClient();
+  const lookup=await client.from("product_barcodes").select("product_id,products(name,default_unit)").eq("household_id",householdId).eq("barcode",code).maybeSingle();
+  if(lookup.error)return {...empty,message:"Kataloq axtarışı alınmadı."};
+  if(!lookup.data)return {...empty,message:"Bu barkod ailə kataloqunda yoxdur. Etiketi oxu və ya adı yaz."};
+  const product=lookup.data.products as unknown as {name:string;default_unit:string}|null;
+  const history=await client.from("price_observations").select("price,observed_at,stores(name)").eq("household_id",householdId).eq("product_id",lookup.data.product_id).order("observed_at",{ascending:false}).limit(3);
+  return {name:product?.name??"",unit:product?.default_unit??"ədəd",message:product?"Məhsul kataloqdan tapıldı.":"",
+    history:((history.data??[]) as unknown as {price:number;observed_at:string;stores:{name:string}|null}[]).map(row=>({value:Number(row.price),label:"Əvvəlki qeyd · "+(row.stores?.name??"Mağaza qeyd edilməyib")+" · "+new Date(row.observed_at).toLocaleDateString("az-AZ",{timeZone:"Asia/Baku"})}))};
+}
+
+async function preparePhoto(file:File) {
+  if((file.type&&!file.type.startsWith("image/"))||file.size>20*1024*1024)throw Error("20 MB-dan kiçik şəkil seç.");
+  const url=URL.createObjectURL(file);
+  try{
+    const image=await new Promise<HTMLImageElement>((resolve,reject)=>{
+      const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error("Şəkil açıla bilmədi. JPG və ya PNG seç."));img.src=url;
+    });
+    const canvas=document.createElement("canvas");
+    const scale=Math.min(2,2400/Math.max(image.naturalWidth,image.naturalHeight));
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    const ctx=canvas.getContext("2d");
+    if(!ctx)throw Error("Şəkil hazırlana bilmədi.");
+    ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    return canvas;
+  }finally{URL.revokeObjectURL(url);}
+}
+
+export default function ProductAddCapture({householdId,initialFile,onApply,onClose}:Props){
+  const [file,setFile]=useState<File|null>(initialFile);
+  const [scan,setScan]=useState(!initialFile);
+  const [busy,setBusy]=useState(Boolean(initialFile));
+  const [name,setName]=useState("");
+  const [unit,setUnit]=useState("ədəd");
+  const [price,setPrice]=useState("");
+  const [nameCandidates,setNameCandidates]=useState<string[]>([]);
+  const [prices,setPrices]=useState<Candidate[]>([]);
+  const [history,setHistory]=useState<Candidate[]>([]);
+  const [code,setCode]=useState("");
+  const [ocrText,setOcrText]=useState("");
+  const [message,setMessage]=useState("");
+  const camera=useRef<HTMLInputElement>(null);
+  const gallery=useRef<HTMLInputElement>(null);
+  const alive=useRef(true);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+
+  function reset(){
+    setName("");setUnit("ədəd");setPrice("");setNameCandidates([]);setPrices([]);setHistory([]);setCode("");setOcrText("");setMessage("");
+  }
+  function selectPhoto(selected?:File){
+    if(!selected)return;
+    reset();setBusy(true);setFile(selected);setScan(false);
+  }
+
+  const onCode=useCallback(async(raw:string)=>{
+    setScan(false);setFile(null);setBusy(true);
+    const scanned=raw.trim().slice(0,4096);
+    setName("");setUnit("ədəd");setPrice("");setNameCandidates([]);setPrices([]);setHistory([]);setOcrText("");setCode(scanned);setMessage("");
+    try{
+      const found=await lookupCode(householdId,scanned);
+      if(!alive.current)return;
+      setName(found.name);setUnit(found.unit);setHistory(found.history);
+      const explicit=parseQrPrice(scanned);
+      if(explicit!==null){setPrices([{value:explicit,label:"QR-də açıq AZN qiyməti"}]);setPrice(String(explicit));}
+      setMessage((found.message||"Kod oxundu. Məhsul adını yoxla və ya etiketi çək.")+" "+(explicit!==null?"QR qiymətini yoxla.":"Barkod cari rəf qiymətini göstərmir."));
+    }catch{if(alive.current)setMessage("Kod axtarışı alınmadı. Etiketi oxu və ya əl ilə yaz.");}
+    finally{if(alive.current)setBusy(false);}
+  },[householdId]);
+
+  useEffect(()=>{
+    if(!file)return;
+    let active=true;
+    let worker:Awaited<ReturnType<typeof createLocalOcrWorker>>|null=null;
+    let deadline:ReturnType<typeof setTimeout>|undefined;
+    const start=window.setTimeout(()=>{void (async()=>{
+      try{
+        const canvas=await preparePhoto(file);
+        if(!active)return;
+        let scanned="";
+        try{scanned=new BrowserMultiFormatReader().decodeFromCanvas(canvas).getText().trim().slice(0,4096);}catch{/* Photo need not contain a barcode */}
+        let text="";
+        let ocrFailed=false;
+        try{
+          worker=await createLocalOcrWorker("aze+rus+eng");
+          if(!active)return;
+          const result=await Promise.race([worker.recognize(canvas),new Promise<never>((_,reject)=>{deadline=setTimeout(()=>reject(Error("OCR vaxtı bitdi.")),60000);})]);
+          text=result.data.text.trim();
+        }catch{ocrFailed=true;}
+        finally{if(deadline)clearTimeout(deadline);if(worker){await worker.terminate().catch(()=>{});worker=null;}}
+        if(!active)return;
+        if(!scanned){
+          // OCR may read the human-readable code under a barcode when the bars are blurry.
+          const digits=text.split(/\r?\n/).map(line=>line.trim().replace(/\s/g,"")).find(line=>/^\d{8,14}$/.test(line));
+          if(digits)scanned=digits;
+        }
+        const parsed=parseProductLabel(text);
+        const found=await lookupCode(householdId,scanned).catch(()=>({name:"",unit:"ədəd",history:[] as Candidate[],message:"Kataloq axtarışı alınmadı."}));
+        if(!active)return;
+        const explicit=parseQrPrice(scanned);
+        const options=parsed.prices.length?parsed.prices:explicit===null?[]:[{value:explicit,label:"QR-də açıq AZN qiyməti"}];
+        setCode(scanned);setOcrText(text);setName(found.name||parsed.name);
+        setUnit(parsed.unit!=="ədəd"?parsed.unit:options.length?"ədəd":found.unit);
+        setNameCandidates([...new Set([found.name,...parsed.names].filter(Boolean))]);setPrices(options);setHistory(found.history);
+        if(options.length===1)setPrice(String(options[0].value));
+        setMessage([found.message,ocrFailed?"Etiketin OCR oxunuşu alınmadı. Yenidən çək və ya əl ilə yaz.":!parsed.name&&!found.name?"Məhsulun adı aydın oxunmadı. Əl ilə yaz.":"Məhsulun adını yoxla.",options.length>1?"Bir neçə mümkün qiymət var; uyğun olanı seç.":options.length===1?"Oxunan qiyməti etiketlə müqayisə et.":"Cari qiymət tapılmadı; qiyməti əl ilə yaza bilərsən."].filter(Boolean).join(" "));
+      }catch(error){if(active)setMessage(error instanceof Error?error.message:"Şəkil oxunmadı.");}
+      finally{if(active)setBusy(false);}
+    })();},0);
+    return()=>{active=false;window.clearTimeout(start);if(deadline)clearTimeout(deadline);if(worker)void worker.terminate().catch(()=>{});};
+  },[file,householdId]);
+
+  const parsedPrice=price.trim()===""?null:Number(price.trim().replace(",","."));
+  const validPrice=parsedPrice===null||Number.isFinite(parsedPrice)&&parsedPrice>=0&&parsedPrice<10000000000&&Math.abs(parsedPrice*100-Math.round(parsedPrice*100))<0.000001;
+  const canApply=name.trim().length>0&&name.trim().length<=160&&validPrice&&!busy;
+  if(scan)return <BarcodeScanner allowQr onDetected={onCode} onClose={onClose}/>;
+  return <div className="scanner-backdrop"><section className="scanner-card capture-card" role="dialog" aria-modal="true" aria-label="Yeni məhsul oxuyucusu">
+    <div className="scanner-heading"><div><small>Məhsul oxuyucusu</small><h2>Ad və qiymət</h2></div><button type="button" aria-label="Bağla" onClick={onClose}><X size={20}/></button></div>
+    <div className="capture-actions">
+      <button type="button" disabled={busy} onClick={()=>setScan(true)}><ScanBarcode size={20}/>Barkod / QR</button>
+      <button type="button" disabled={busy} onClick={()=>camera.current?.click()}><Camera size={20}/>Etiketi çək</button>
+      <button type="button" disabled={busy} onClick={()=>gallery.current?.click()}><ImagePlus size={20}/>Qalereya</button>
+    </div>
+    <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={e=>{selectPhoto(e.target.files?.[0]);e.currentTarget.value="";}}/>
+    <input ref={gallery} type="file" accept="image/*" hidden onChange={e=>{selectPhoto(e.target.files?.[0]);e.currentTarget.value="";}}/>
+    {busy?<p role="status" className="notice">Məhsul oxunur… Bir az gözlə.</p>:<>
+      {code&&<p className="small-muted capture-code">Oxunan kod: {code.slice(0,80)}{code.length>80?"…":""}</p>}
+      {message&&<p role="status" className="notice">{message}</p>}
+      <label className="capture-field">Məhsulun adı<input value={name} onChange={e=>setName(e.target.value)} maxLength={160} placeholder="Məsələn, Azərsüd 1 L"/></label>
+      {nameCandidates.length>1&&<div className="product-name-candidates">{nameCandidates.map(candidate=><button type="button" key={candidate} aria-pressed={name===candidate} onClick={()=>setName(candidate)}>{candidate}</button>)}</div>}
+      {prices.length>0&&<div className="capture-candidates">{prices.map((candidate,i)=><button type="button" key={i} onClick={()=>setPrice(String(candidate.value))} aria-pressed={parsedPrice===candidate.value}><strong>{candidate.value.toFixed(2)} ₼</strong><small>{candidate.label}</small></button>)}</div>}
+      {!prices.length&&history.length>0&&<><p className="small-muted">Əvvəlki qiymətlər — cari qiymət kimi yalnız yoxladıqdan sonra seç.</p><div className="capture-candidates">{history.map((candidate,i)=><button type="button" key={i} onClick={()=>setPrice(String(candidate.value))} aria-pressed={parsedPrice===candidate.value}><strong>{candidate.value.toFixed(2)} ₼</strong><small>{candidate.label}</small></button>)}</div></>}
+      <div className="product-capture-fields"><label className="capture-field">Vahid qiyməti (₼)<input inputMode="decimal" value={price} onChange={e=>setPrice(e.target.value)} placeholder="1,49"/></label><label className="capture-field">Qiymət vahidi<select value={unit} onChange={e=>setUnit(e.target.value)}>{Array.from(new Set([...shoppingUnits,unit])).map(u=><option key={u}>{u}</option>)}</select></label></div>
+      {ocrText&&<details><summary>Oxunan etiket mətni</summary><pre>{ocrText.slice(0,2000)}</pre></details>}
+      <button type="button" className="primary-button capture-save" disabled={!canApply} onClick={()=>onApply({name:name.trim(),price:parsedPrice===null?"":String(parsedPrice),unit})}>Formaya yaz</button>
+      <p className="small-muted">Miqdarı və qiyməti siyahıya əlavə etməzdən əvvəl dəyişə bilərsən.</p>
+    </>}
+  </section></div>;
+}

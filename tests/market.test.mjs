@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseReceiptLines, validReceiptLine, monthBounds, csvCell, bakuDate, parseShoppingEntry, parsePriceCandidates, parseQrPrice, shoppingPriceQuote, shoppingLineTotal} from '../src/lib/market.ts';
+import {parseReceiptLines, validReceiptLine, monthBounds, csvCell, bakuDate, parseShoppingEntry, parsePriceCandidates, parseQrPrice, shoppingPriceQuote, shoppingLineTotal, parseProductLabel} from '../src/lib/market.ts';
 test('receipt parser handles decimal weights and ignores totals',()=>{
  const lines=parseReceiptLines('Pomidor (kq) 0,750 2,40 1,80\nSüd 2 1.25 2.50\nCəmi 2 1.25 2.50\nƏDV 1 0.10 0.10');
  assert.deepEqual(lines,[{raw_name:'Pomidor',quantity:0.75,unit_price:2.4,line_total:1.8},{raw_name:'Süd',quantity:2,unit_price:1.25,line_total:2.5}]);
@@ -65,4 +65,35 @@ test('weighed and liquid price quotes preserve equivalent quantities and round o
  assert.equal(shoppingPriceQuote(0.5,'qram',3.99,'standard').valid,false);
  assert.equal(shoppingPriceQuote(1,'ədəd',1.001,'unit').valid,false);
  assert.equal(shoppingLineTotal(0.5,3.99)+shoppingLineTotal(0.5,3.99),4);
+});
+
+
+test('product label extracts the name, price and pack size without inventing a quantity',()=>{
+ const result=parseProductLabel('Azərsüd Süd 1 L\n2,35 ₼\n4761234567890');
+ assert.equal(result.name,'Azərsüd Süd 1 L');
+ assert.equal(result.unit,'ədəd');
+ assert.deepEqual(result.prices.map(x=>x.value),[2.35]);
+});
+test('weighted label recognizes kilogram pricing and ambiguous discounts remain choices',()=>{
+ const result=parseProductLabel('Alma Golden\nKöhnə qiymət 3,29 ₼\nEndirim 2,49 ₼/kq');
+ assert.equal(result.name,'Alma Golden');
+ assert.equal(result.unit,'kq');
+ assert.deepEqual(result.prices.map(x=>x.value),[3.29,2.49]);
+});
+test('barcode-only and metadata-only photos do not invent product data',()=>{
+ const result=parseProductLabel('4761234567890\nTarix 02.01.2027\nBarkod: 4761234567890\n0.50 kq');
+ assert.equal(result.name,'');
+ assert.deepEqual(result.prices,[]);
+});
+test('plain text labels permit manual review of a possible price',()=>{
+ const result=parseProductLabel('Çörək 0,85');
+ assert.equal(result.name,'Çörək');
+ assert.equal(result.prices[0].value,0.85);
+});
+
+test('a package of flour is a piece, not automatically one kilogram of weighed goods',()=>{
+ const result=parseProductLabel('Un 1.00 kq\n1,99 ₼');
+ assert.equal(result.name,'Un 1.00 kq');
+ assert.equal(result.unit,'ədəd');
+ assert.deepEqual(result.prices.map(x=>x.value),[1.99]);
 });
