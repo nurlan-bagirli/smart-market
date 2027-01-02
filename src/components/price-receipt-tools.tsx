@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createWorker } from "tesseract.js";
+import { createLocalOcrWorker } from "@/lib/ocr";
 import { createClient } from "@/lib/supabase/client";
 
 type Store = { id: string; name: string };
@@ -80,9 +80,9 @@ export default function PriceReceiptTools({ householdId, userId, onReceiptSaved 
     if (file.size > 20 * 1024 * 1024) { setNotice("Şəkil 20 MB-dan kiçik olmalıdır."); return; }
     if (!file.type.startsWith("image/")) { setNotice("Zəhmət olmasa şəkil faylı seç."); return; }
     setBusy(true); setNotice("Çek oxunur… şəkildən asılı olaraq bir az çəkə bilər."); setFileName(file.name);
-    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+    let worker: Awaited<ReturnType<typeof createLocalOcrWorker>> | null = null;
     try {
-      worker = await createWorker(ocrLanguage);
+      worker = await createLocalOcrWorker(ocrLanguage);
       const bitmap = await createImageBitmap(file);
       const canvas = document.createElement("canvas");
       const scale = Math.min(2, 2400 / Math.max(bitmap.width, bitmap.height));

@@ -31,7 +31,7 @@ npm run lint
 npm run build
 ```
 
-The GitHub Actions deployment builds the static export with `NEXT_PUBLIC_BASE_PATH=/smart-market`. Price monitoring uses only the observations that household members recorded; it is not live retailer data or push notifications. OCR is assisted entry, not guaranteed accuracy: review names, quantities, and totals before saving. Manual expenses and receipts should not double count a purchase.
+The GitHub Actions deployment builds the static export with `NEXT_PUBLIC_BASE_PATH=/smart-market`. Price monitoring uses only the observations that household members recorded; it is not live retailer data or push notifications. OCR runs on-device with same-origin worker and bundled language models prepared during build, without a third-party model CDN dependency. OCR is assisted entry, not guaranteed accuracy: review names, quantities, and totals before saving. Manual expenses and receipts should not double count a purchase.
 
 ## Smoke test
 

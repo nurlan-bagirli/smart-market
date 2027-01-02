@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { Camera, ScanBarcode, ImagePlus, X } from "lucide-react";
+import { createLocalOcrWorker } from "@/lib/ocr";
 import { createClient } from "@/lib/supabase/client";
 import BarcodeScanner from "./barcode-scanner";
 import { parsePriceCandidates, parseQrPrice } from "@/lib/market";
@@ -50,7 +51,7 @@ export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item
     if(!file)return;
     if(!file.type.startsWith("image/")||file.size>20*1024*1024){setNotice("20 MB-dan kiçik şəkil seç.");return;}
     setBusy(true);setNotice("Qiymət etiketi oxunur…");setCandidates([]);setPrice("");setOcrText("");
-    let worker:Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>|null=null;
+    let worker:Awaited<ReturnType<typeof createLocalOcrWorker>>|null=null;
     try{
       const bitmap=await createImageBitmap(file);
       const canvas=document.createElement("canvas");
@@ -60,8 +61,7 @@ export default function ItemPriceCapture({item,householdId,onSave,onClose}:{item
       if(!ctx){bitmap.close();throw Error("Şəkil açıla bilmədi.");}
       ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
       const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error("Şəkil hazırlana bilmədi.")),"image/png"));
-      const {createWorker}=await import("tesseract.js");
-      worker=await createWorker("aze+rus+eng");
+      worker=await createLocalOcrWorker("eng");
       const result=await worker.recognize(blob);
       setOcrText(result.data.text.trim());
       const found=parsePriceCandidates(result.data.text);
