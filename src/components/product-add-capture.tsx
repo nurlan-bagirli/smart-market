@@ -136,17 +136,31 @@ export default function ProductAddCapture({householdId,initialFile,onApply,onClo
             if(!active)return;
             if(!parseProductLabel(text).prices.length){
               await worker!.setParameters({tessedit_char_whitelist:"0123456789.,",tessedit_pageseg_mode:PSM.SINGLE_LINE});
-              // Scan overlapping price-sized regions; keep only explicit decimal amounts.
-              for(const [x,y,w,h] of [[0.48,0.52,0.49,0.40],[0.28,0.65,0.27,0.30],[0,0.50,1,0.50],[0,0,1,1]]){
+              // Tight crops, grayscale contrast and white padding preserve condensed price glyphs.
+              for(const [x,y,w,h] of [[0.51,0.58,0.36,0.30],[0.52,0.59,0.34,0.30],[0.30,0.72,0.21,0.18],[0.48,0.52,0.49,0.40],[0.28,0.65,0.27,0.30],[0,0.50,1,0.50]]){
                 if(!active)return;
-                const source=enhance(0);
                 const crop=document.createElement("canvas");
-                crop.width=Math.round(source.width*w);crop.height=Math.round(source.height*h);
+                const cw=Math.max(1,Math.round(canvas.width*w)),ch=Math.max(1,Math.round(canvas.height*h));
+                const scale=Math.max(1,Math.min(3,600/cw));
+                const iw=Math.round(cw*scale),ih=Math.round(ch*scale),pad=30;
+                crop.width=iw+pad*2;crop.height=ih+pad*2;
                 const ctx=crop.getContext("2d")!;
-                ctx.drawImage(source,Math.round(source.width*x),Math.round(source.height*y),crop.width,crop.height,0,0,crop.width,crop.height);
+                ctx.fillStyle="#fff";ctx.fillRect(0,0,crop.width,crop.height);
+                ctx.drawImage(canvas,Math.round(canvas.width*x),Math.round(canvas.height*y),cw,ch,pad,pad,iw,ih);
+                const p=ctx.getImageData(pad,pad,iw,ih);
+                let lo=255,hi=0;
+                for(let i=0;i<p.data.length;i+=4){
+                  const v=Math.round(.299*p.data[i]+.587*p.data[i+1]+.114*p.data[i+2]);
+                  p.data[i]=p.data[i+1]=p.data[i+2]=v;lo=Math.min(lo,v);hi=Math.max(hi,v);
+                }
+                for(let i=0;i<p.data.length;i+=4){
+                  const v=Math.round(255*(p.data[i]-lo)/Math.max(1,hi-lo));
+                  p.data[i]=p.data[i+1]=p.data[i+2]=v;
+                }
+                ctx.putImageData(p,pad,pad);
                 const result=await worker!.recognize(crop);
                 const value=result.data.text.trim();
-                if(result.data.confidence>=45&&/^\d{1,6}[.,]\d{2}$/.test(value))text+="\n"+value;
+                if(result.data.confidence>=35&&/^\d{1,6}[.,]\d{2}$/.test(value))text+="\n"+value;
               }
             }
           };
