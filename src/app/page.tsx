@@ -13,7 +13,7 @@ import AdvancedInsights from "@/components/advanced-insights";
 type User = { id: string; email?: string };
 type Household = { id: string; name: string };
 type ShoppingList = { id: string; household_id: string; title: string; list_date: string; is_active: boolean };
-type ShoppingItem = { id: string; name: string; quantity: number; unit: string; is_purchased: boolean; created_at: string };
+type ShoppingItem = { id: string; name: string; quantity: number; unit: string; unit_price: number | null; is_purchased: boolean; created_at: string };
 
 const configured = isSupabaseConfigured();
 
@@ -33,6 +33,7 @@ export default function Home() {
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [draft, setDraft] = useState("");
   const [quantity, setQuantity] = useState("1");
+  const [itemPrice, setItemPrice] = useState("");
   const [unit, setUnit] = useState("ədəd");
   const [filter, setFilter] = useState<"all" | "active" | "done">("all");
   const [search, setSearch] = useState("");
@@ -69,7 +70,7 @@ export default function Home() {
     }
     setListHistory([currentList, ...((allLists ?? []) as ShoppingList[]).filter((row) => row.id !== currentList?.id)]);
     setList(currentList);
-    const { data: rows, error: itemError } = await supabase.from("shopping_list_items").select("id, name, quantity, unit, is_purchased, created_at").eq("list_id", currentList.id).order("created_at", { ascending: false });
+    const { data: rows, error: itemError } = await supabase.from("shopping_list_items").select("id, name, quantity, unit, unit_price, is_purchased, created_at").eq("list_id", currentList.id).order("created_at", { ascending: false });
     if (itemError) setNotice(itemError.message);
     else setItems((rows ?? []) as ShoppingItem[]);
     setBusy(false);
@@ -111,7 +112,7 @@ export default function Home() {
   useEffect(() => {
     if (!supabase || !list?.id) return;
     const channel = supabase.channel("shopping-list-" + list.id).on("postgres_changes", { event: "*", schema: "smart_market", table: "shopping_list_items", filter: "list_id=eq." + list.id }, () => {
-      void supabase.from("shopping_list_items").select("id, name, quantity, unit, is_purchased, created_at").eq("list_id", list.id).order("created_at", { ascending: false })
+      void supabase.from("shopping_list_items").select("id, name, quantity, unit, unit_price, is_purchased, created_at").eq("list_id", list.id).order("created_at", { ascending: false })
         .then((result: { data: ShoppingItem[] | null }) => setItems((result.data ?? []) as ShoppingItem[]));
     }).subscribe();
     return () => { void supabase.removeChannel(channel); };
@@ -151,8 +152,8 @@ export default function Home() {
     const amount = Number(quantity);
     if (!Number.isFinite(amount) || amount <= 0) { setNotice("Miqdar sıfırdan böyük olmalıdır."); return; }
     setBusy(true);
-    const { error } = await supabase.from("shopping_list_items").insert({ household_id: household.id, list_id: list.id, name: draft.trim(), quantity: amount, unit, created_by: user.id });
-    if (error) setNotice(error.message); else { setDraft(""); setQuantity("1"); setNotice(""); }
+    const { error } = await supabase.from("shopping_list_items").insert({ household_id: household.id, list_id: list.id, name: draft.trim(), quantity: amount, unit, unit_price: itemPrice.trim() === "" ? null : Number(itemPrice), created_by: user.id });
+    if (error) setNotice(error.message); else { setDraft(""); setQuantity("1"); setItemPrice(""); setNotice(""); }
     setBusy(false);
   }
 
@@ -160,6 +161,16 @@ export default function Home() {
     setDraft(barcode);
     setNotice("Barkod oxundu: " + barcode + ". Məhsulun adını daxil edib siyahıya əlavə edə bilərsən.");
     setScannerOpen(false);
+  }
+
+  async function updateItemPrice(item: ShoppingItem, value: string) {
+    if (!supabase) return;
+    const nextPrice = value.trim() === "" ? null : Number(value);
+    if (nextPrice !== null && (!Number.isFinite(nextPrice) || nextPrice < 0)) { setNotice("Qiymət 0 və ya daha böyük olmalıdır."); return; }
+    if (nextPrice === item.unit_price) return;
+    const { error } = await supabase.from("shopping_list_items").update({ unit_price: nextPrice, updated_at: new Date().toISOString() }).eq("id", item.id);
+    if (error) setNotice(error.message);
+    else setItems(rows => rows.map(row => row.id === item.id ? { ...row, unit_price: nextPrice } : row));
   }
 
   async function toggleItem(item: ShoppingItem) {
@@ -193,6 +204,8 @@ export default function Home() {
 
   const activeCount = items.filter((item) => !item.is_purchased).length;
   const doneCount = items.length - activeCount;
+  const pricedItems = items.filter(item => item.unit_price !== null);
+  const estimatedTotal = pricedItems.reduce((sum, item) => sum + (item.unit_price ?? 0) * item.quantity, 0);
   const currentDate = new Date();
   const todayKey = [currentDate.getFullYear(), String(currentDate.getMonth() + 1).padStart(2, "0"), String(currentDate.getDate()).padStart(2, "0")].join("-");
   const isTodayList = list?.list_date === todayKey;
@@ -216,11 +229,12 @@ export default function Home() {
     <section className="list-panel"><div className="panel-heading"><div><div className="title-row"><h2>{list?.title ?? "Alış-veriş siyahısı"}</h2><span className="live-badge"><span /> canlı</span></div><p className="muted small-muted">Dəyişikliklər ailə üzvlərinə real vaxtda ötürülür.</p></div><button className="help-button" title="MVP haqqında" onClick={() => setNotice("İlkin versiyada ortaq siyahı və canlı sinxronizasiya var. Barkod, çek OCR və qiymət analitikası növbəti mərhələlərdə əlavə ediləcək.")}><CircleHelp size={19} /></button></div>
       <div className="list-date-row"><label>Alış-veriş tarixçəsi ({listHistory.length}) <select value={list?.id ?? ""} onChange={(e) => { const selected = listHistory.find((row) => row.id === e.target.value); if (selected) void openList(selected); }}>{listHistory.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select></label><span>{list?.list_date ?? ""}</span></div>
       {!isTodayList && <p className="history-readonly">Tarixi siyahıya baxırsan. Dəyişiklik etmək üçün bugünkü siyahını seç.</p>}
-      <form className="add-form" onSubmit={addItem}><button type="button" className="scan-button" disabled={!isTodayList} onClick={() => setScannerOpen(true)} title="Barkod skan et">▦</button><div className="add-input-wrap"><Plus size={19} /><input aria-label="Məhsulun adı" placeholder="Məsələn, süd, pomidor, yumurta..." value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={160} /></div><input className="quantity-input" aria-label="Miqdar" type="number" min="0.001" step="0.001" value={quantity} onChange={(e) => setQuantity(e.target.value)} /><select className="unit-select" aria-label="Ölçü vahidi" value={unit} onChange={(e) => setUnit(e.target.value)}><option>ədəd</option><option>kq</option><option>qram</option><option>litr</option><option>paket</option><option>qab</option></select><button className="add-button" disabled={busy || !draft.trim() || !isTodayList}><Plus size={20} /><span>Əlavə et</span></button></form>
+      <form className="add-form" onSubmit={addItem}><button type="button" className="scan-button" disabled={!isTodayList} onClick={() => setScannerOpen(true)} title="Barkod skan et">▦</button><div className="add-input-wrap"><Plus size={19} /><input aria-label="Məhsulun adı" placeholder="Məsələn, süd, pomidor, yumurta..." value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={160} /></div><input className="quantity-input" aria-label="Miqdar" type="number" min="0.001" step="0.001" value={quantity} onChange={(e) => setQuantity(e.target.value)} /><select className="unit-select" aria-label="Ölçü vahidi" value={unit} onChange={(e) => setUnit(e.target.value)}><option>ədəd</option><option>kq</option><option>qram</option><option>litr</option><option>paket</option><option>qab</option></select><input className="item-price-input" aria-label="Vahid qiyməti (AZN)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="₼" value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} /><button className="add-button" disabled={busy || !draft.trim() || !isTodayList}><Plus size={20} /><span>Əlavə et</span></button></form>
       <div className="list-toolbar"><div className="filter-tabs"><button className={filter === "all" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("all")}>Hamısı <span>{items.length}</span></button><button className={filter === "active" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("active")}>Alınacaq <span>{activeCount}</span></button><button className={filter === "done" ? "filter-tab active" : "filter-tab"} onClick={() => setFilter("done")}>Alınıb <span>{doneCount}</span></button></div><label className="search-box"><Search size={16} /><input aria-label="Siyahıda axtar" placeholder="Axtar..." value={search} onChange={(e) => setSearch(e.target.value)} /><X size={14} className={search ? "clear-search visible" : "clear-search"} onClick={() => setSearch("")} /></label></div>
-      <div className="items-list">{busy && items.length === 0 ? <div className="empty-state">Siyahı yüklənir...</div> : visibleItems.length === 0 ? <div className="empty-state"><div className="empty-icon"><ShoppingBasket size={25} /></div><strong>{search ? "Uyğun məhsul tapılmadı" : filter === "done" ? "Hələ alınmış məhsul yoxdur" : "Siyahı hələ boşdur"}</strong><p>{search ? "Axtarış sözünü dəyiş." : "İlk məhsulu yuxarıdakı xanadan əlavə et."}</p></div> : visibleItems.map((item) => <div className={item.is_purchased ? "item-row purchased" : "item-row"} key={item.id}><button className="check-button" onClick={() => void toggleItem(item)} aria-label={item.is_purchased ? "Alınmayıb kimi işarələ" : "Alınıb kimi işarələ"}>{item.is_purchased && <Check size={15} strokeWidth={3} />}</button><div className="item-main"><span className="item-name">{item.name}</span></div><span className="item-quantity">{item.quantity} <small>{item.unit}</small></span><button className="delete-button" onClick={() => void removeItem(item.id)} aria-label={item.name + " məhsulunu sil"}><Trash2 size={17} /></button></div>)}</div>
+      <div className="items-list">{busy && items.length === 0 ? <div className="empty-state">Siyahı yüklənir...</div> : visibleItems.length === 0 ? <div className="empty-state"><div className="empty-icon"><ShoppingBasket size={25} /></div><strong>{search ? "Uyğun məhsul tapılmadı" : filter === "done" ? "Hələ alınmış məhsul yoxdur" : "Siyahı hələ boşdur"}</strong><p>{search ? "Axtarış sözünü dəyiş." : "İlk məhsulu yuxarıdakı xanadan əlavə et."}</p></div> : visibleItems.map((item) => <div className={item.is_purchased ? "item-row purchased" : "item-row"} key={item.id}><button className="check-button" onClick={() => void toggleItem(item)} aria-label={item.is_purchased ? "Alınmayıb kimi işarələ" : "Alınıb kimi işarələ"}>{item.is_purchased && <Check size={15} strokeWidth={3} />}</button><div className="item-main"><span className="item-name">{item.name}</span></div><span className="item-quantity">{item.quantity} <small>{item.unit}</small></span><div className="item-price-cell"><input aria-label={item.name + " vahid qiyməti"} type="number" min="0" step="0.01" inputMode="decimal" placeholder="₼" defaultValue={item.unit_price ?? ""} key={item.id + "-" + String(item.unit_price)} onBlur={(e) => void updateItemPrice(item, e.target.value)} /><small>{item.unit_price === null ? "qiymət yoxdur" : (item.unit_price * item.quantity).toFixed(2) + " ₼"}</small></div><button className="delete-button" onClick={() => void removeItem(item.id)} aria-label={item.name + " məhsulunu sil"}><Trash2 size={17} /></button></div>)}</div>
       {notice && <div className="notice inline-notice"><Sparkles size={16} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Bildirişi bağla"><X size={15} /></button></div>}
       {inviteLink && <div className="invite-link-row"><span>Dəvət linki</span><input readOnly value={inviteLink} onFocus={(e) => e.currentTarget.select()} /><button onClick={() => void navigator.clipboard.writeText(inviteLink)}>Kopyala</button></div>}
+      <div className="shopping-total"><div><span>Siyahının cəmi</span><strong>{estimatedTotal.toFixed(2)} ₼</strong></div><small>{pricedItems.length}/{items.length} məhsulun qiyməti daxil edilib. Qiyməti olmayan məhsullar cəmə daxil deyil.</small></div>
       <div className="list-footer"><span><span className="online-dot" /> Sinxronizasiya aktivdir</span><span>{user.email}</span></div></section>
     <PriceReceiptTools householdId={household.id} userId={user.id} onReceiptSaved={() => { if (list) void loadWorkspace(user.id); }} />
     <HouseholdTools householdId={household.id} userId={user.id} />
