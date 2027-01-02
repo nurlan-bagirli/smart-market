@@ -33,7 +33,7 @@ async function preparePhoto(file:File) {
       const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error("Şəkil açıla bilmədi. JPG və ya PNG seç."));img.src=url;
     });
     const canvas=document.createElement("canvas");
-    const scale=Math.min(2,2400/Math.max(image.naturalWidth,image.naturalHeight));
+    const scale=Math.min(4,2400/Math.max(image.naturalWidth,image.naturalHeight));
     canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
     const ctx=canvas.getContext("2d");
     if(!ctx)throw Error("Şəkil hazırlana bilmədi.");
@@ -99,8 +99,42 @@ export default function ProductAddCapture({householdId,initialFile,onApply,onClo
         try{
           worker=await createLocalOcrWorker("aze+rus+eng");
           if(!active)return;
-          const result=await Promise.race([worker.recognize(canvas),new Promise<never>((_,reject)=>{deadline=setTimeout(()=>reject(Error("OCR vaxtı bitdi.")),60000);})]);
-          text=result.data.text.trim();
+          const {PSM}=await import("tesseract.js");
+          const read=async(image:HTMLCanvasElement,mode:typeof PSM.SPARSE_TEXT|typeof PSM.SINGLE_BLOCK)=>{
+            await worker!.setParameters({tessedit_pageseg_mode:mode});
+            const result=await worker!.recognize(image);
+            return result.data.text.trim();
+          };
+          const enhance=(top:number)=>{
+            const out=document.createElement("canvas");
+            const y=Math.round(canvas.height*top);
+            out.width=canvas.width;out.height=canvas.height-y;
+            const ctx=out.getContext("2d")!;
+            ctx.drawImage(canvas,0,y,out.width,out.height,0,0,out.width,out.height);
+            const pixels=ctx.getImageData(0,0,out.width,out.height);
+            for(let i=0;i<pixels.data.length;i+=4){
+              const v=Math.max(pixels.data[i],pixels.data[i+1],pixels.data[i+2]);
+              const gray=Math.max(0,Math.min(255,(v-55)*1.5));
+              pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=gray;
+            }
+            ctx.putImageData(pixels,0,0);return out;
+          };
+          const passes=async()=>{
+            text=await read(canvas,PSM.SPARSE_TEXT);
+            if(!active)return;
+            const first=parseProductLabel(text);
+            if(!first.name||!first.prices.length){
+              const extra=await read(enhance(0),PSM.SPARSE_TEXT);
+              text=[text,extra].filter(Boolean).join("\n");
+            }
+            if(!active)return;
+            const second=parseProductLabel(text);
+            if(!second.name||!second.prices.length){
+              const extra=await read(enhance(0.28),PSM.SINGLE_BLOCK);
+              text=[text,extra].filter(Boolean).join("\n");
+            }
+          };
+          await Promise.race([passes(),new Promise<never>((_,reject)=>{deadline=setTimeout(()=>reject(Error("OCR vaxtı bitdi.")),90000);})]);
         }catch{ocrFailed=true;}
         finally{if(deadline)clearTimeout(deadline);if(worker){await worker.terminate().catch(()=>{});worker=null;}}
         if(!active)return;
