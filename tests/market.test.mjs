@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseReceiptLines, validReceiptLine, monthBounds, csvCell, bakuDate, parseShoppingEntry, parsePriceCandidates, parseQrPrice} from '../src/lib/market.ts';
+import {parseReceiptLines, validReceiptLine, monthBounds, csvCell, bakuDate, parseShoppingEntry, parsePriceCandidates, parseQrPrice, shoppingPriceQuote, shoppingLineTotal} from '../src/lib/market.ts';
 test('receipt parser handles decimal weights and ignores totals',()=>{
  const lines=parseReceiptLines('Pomidor (kq) 0,750 2,40 1,80\nSüd 2 1.25 2.50\nCəmi 2 1.25 2.50\nƏDV 1 0.10 0.10');
  assert.deepEqual(lines,[{raw_name:'Pomidor',quantity:0.75,unit_price:2.4,line_total:1.8},{raw_name:'Süd',quantity:2,unit_price:1.25,line_total:2.5}]);
@@ -54,4 +54,15 @@ test('QR pricing requires explicit AZN price and never reads product codes as pr
  assert.equal(parseQrPrice('{"unit_price":"1,45","currency":"AZN"}'),1.45);
  assert.equal(parseQrPrice('qiymət: 1,25 ₼'),1.25);
  assert.equal(parseQrPrice('{"total":20,"currency":"AZN"}'),null);
+});
+
+test('weighed and liquid price quotes preserve equivalent quantities and round once',()=>{
+ assert.deepEqual(shoppingPriceQuote(500,'qram',3.99,'standard'),{quantity:0.5,unit:'kq',unitPrice:3.99,total:2,valid:true});
+ assert.equal(shoppingPriceQuote(0.5,'kq',3.99,'unit').total,2);
+ assert.deepEqual(shoppingPriceQuote(500,'ml',3.99,'standard'),{quantity:0.5,unit:'litr',unitPrice:3.99,total:2,valid:true});
+ assert.equal(shoppingPriceQuote(1,'ədəd',0.85,'unit').total,0.85);
+ assert.deepEqual(shoppingPriceQuote(500,'qram',2,'total'),{quantity:0.5,unit:'kq',unitPrice:4,total:2,valid:true});
+ assert.equal(shoppingPriceQuote(0.5,'qram',3.99,'standard').valid,false);
+ assert.equal(shoppingPriceQuote(1,'ədəd',1.001,'unit').valid,false);
+ assert.equal(shoppingLineTotal(0.5,3.99)+shoppingLineTotal(0.5,3.99),4);
 });
