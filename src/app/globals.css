@@ -43,3 +43,26 @@
 .shopping-total strong{font:800 21px 'Manrope',sans-serif;color:var(--green)}
 .shopping-total>small{max-width:55%;font-size:9px;line-height:1.5;color:#89968d;text-align:right}
 @media(max-width:620px){.item-price-input{width:52px;padding:7px 3px}.item-price-cell{min-width:52px}.item-price-cell input{width:54px;padding:6px 2px}.shopping-total{align-items:flex-start;flex-direction:column}.shopping-total>small{max-width:100%;text-align:left}.add-form .item-price-input{width:48px}}
+
+
+/* Shopping list management */
+.title-row{flex-wrap:wrap}
+.list-action-button{border:1px solid #e2eae1;border-radius:7px;background:#f5f8f3;color:#55745c;padding:6px 8px;font-size:9px;font-weight:700}
+.list-action-button.danger{background:#fff5f3;border-color:#f1dfdb;color:#a75b50}
+.list-rename-form{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.list-rename-form input{width:min(220px,48vw);min-width:100px;border:1px solid #dce8dd;border-radius:7px;padding:7px 8px;font-size:12px}
+.list-rename-form button{border:0;border-radius:7px;padding:7px 8px;background:#eaf3e9;color:#42664b;font-size:9px;font-weight:700}
+.list-rename-form button[type=submit]{background:var(--green);color:#fff}
+.advanced-expense-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #eff1ed;font-size:11px;color:#62756a}
+.advanced-expense-row>span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.advanced-expense-row>span small{font-size:9px;color:#98a49c;overflow-wrap:anywhere}
+.advanced-expense-row>strong{display:flex;align-items:center;gap:5px;white-space:nowrap;color:#42634e}
+.advanced-edit,.advanced-delete{border:0;border-radius:6px;width:23px;height:23px;font-size:13px}
+.advanced-edit{background:#eef4ef;color:#55745c}
+.advanced-delete{background:#f9eeee;color:#a75a5a}
+.advanced-edit-form{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
+.advanced-edit-form input,.advanced-edit-form select{width:100%;min-width:0;border:1px solid #e3e9e3;border-radius:7px;padding:8px;font-size:10px;color:var(--ink);background:#fff}
+.advanced-edit-form>div{grid-column:1/-1;display:flex;gap:6px}
+.expense-action{border:0;border-radius:7px;padding:7px 10px;background:var(--green);color:white;font-size:10px;font-weight:700}
+.expense-action.muted-action{background:#eef2ed;color:#607466}
+@media(max-width:620px){.list-action-button{padding:5px 6px;font-size:8px}.list-rename-form{width:100%}.advanced-edit-form{grid-template-columns:1fr}.advanced-edit-form>div{grid-column:1}}
