@@ -9,7 +9,7 @@ type Receipt = { id: string; total: number | string | null; purchase_date: strin
 
 const localDate = bakuDate;
 
-const money = (value: number) => new Intl.NumberFormat("az-AZ", { style: "currency", currency: "AZN" }).format(value);
+const money = (value: number) => new Intl.NumberFormat("az-AZ", { minimumFractionDigits:2, maximumFractionDigits:2 }).format(value)+" ₼";
 
 export default function AdvancedInsights({ householdId, userId, active=true }: { householdId: string; userId: string; active?:boolean }) {
   const db = useMemo(() => createClient(), []);
@@ -18,6 +18,7 @@ export default function AdvancedInsights({ householdId, userId, active=true }: {
   const [month,setMonth] = useState(()=>localDate(new Date()).slice(0,7));
   const [budget,setBudget] = useState<number|null>(null);
   const [loadError,setLoadError] = useState(false);
+  const [loadedMonth,setLoadedMonth] = useState("");
   const [showAll,setShowAll] = useState(false);
   const [editingReceiptId, setEditingReceiptId] = useState<string | null>(null);
   const [editReceiptTotal, setEditReceiptTotal] = useState("");
@@ -47,6 +48,7 @@ export default function AdvancedInsights({ householdId, userId, active=true }: {
     setExpenses((e.data ?? []) as Expense[]);
     const receiptRows = (r.data ?? []) as Receipt[];
     setReceipts(receiptRows);
+    setLoadedMonth(month);
 
   }, [db, householdId, month]);
 
@@ -145,12 +147,12 @@ export default function AdvancedInsights({ householdId, userId, active=true }: {
   const totalSpend=receiptSpend+manualSpend;
   return <section className="tools-panel advanced-panel">
     <div className="tools-section-heading"><h2>Pro analitika</h2><p className="small-muted">Aylıq xərc nəzarəti, kateqoriyalar və əl ilə daxil edilən xərclər</p></div>
-    <div className="pro-filter"><label>Hesabat ayı <input type="month" value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setEditingId(null);setEditingReceiptId(null);}}}/></label><button className="expense-action" disabled={loadError} onClick={exportCsv}>CSV ixrac et</button></div>
+    <div className="pro-filter"><label>Hesabat ayı <input type="month" value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setEditingId(null);setEditingReceiptId(null);}}}/></label><button className="expense-action" disabled={loadError||loadedMonth!==month} onClick={exportCsv}>CSV ixrac et</button></div>
     {loadError && <p role="alert">Məlumat tam yüklənmədi. <button onClick={()=>void load()}>Yenidən yoxla</button></p>}
     <div className="advanced-metrics">
-      <div><span>Çeklər üzrə</span><strong>{loadError?"—":money(receiptSpend)}</strong></div>
-      <div><span>Əlavə xərclər</span><strong>{loadError?"—":money(manualSpend)}</strong></div>
-      <div><span>Ümumi xərc</span><strong>{loadError?"—":money(totalSpend)}</strong></div>
+      <div><span>Çeklər üzrə</span><strong>{loadError||loadedMonth!==month?"—":money(receiptSpend)}</strong></div>
+      <div><span>Əlavə xərclər</span><strong>{loadError||loadedMonth!==month?"—":money(manualSpend)}</strong></div>
+      <div><span>Ümumi xərc</span><strong>{loadError||loadedMonth!==month?"—":money(totalSpend)}</strong></div>
     </div>
     {budget!==null&&!loadError&&<div className="pro-budget"><div><strong>Aylıq büdcə: {money(budget)}</strong><span>{money(budget-totalSpend)} {budget>=totalSpend?"qalır":"artıq xərc"}</span></div><progress max={budget} value={Math.min(budget,totalSpend)}/></div>}
     <h3 className="advanced-subtitle">Xərc əlavə et</h3>
