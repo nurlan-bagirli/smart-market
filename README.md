@@ -1,70 +1,43 @@
-# Smart Market
+# Smart Market Pro
 
-A family-first grocery shopping PWA for Azerbaijan.
+Azərbaycan ailələri üçün ortaq alış-veriş, çek, qiymət və büdcə PWA-sı.
 
-## MVP scope
+- Günlük, ortaq siyahılar və tarixçə; ağıllı mətn girişi (məsələn, `un 0,5 kq`, `un 0.5kg`, `çörək 1 ədəd`), məhsul adı, miqdar, vahid və qiymət.
+- E-poçt magic link, ailə seçimi, birdəfəlik dəvət və realtime sinxronizasiya.
+- Barkod kataloq axtarışı, mağaza qiymət tarixçəsi, müqayisə və qiymət hədəfləri. Hər siyahı sətrində ayrıca barkod/QR və qiymət etiketi OCR oxuyucusu; məbləğ yalnız istifadəçi təsdiqindən sonra yazılır.
+- Cihazda OCR, çəkili məhsullar, əl ilə düzəliş və atomik çek saxlanması.
+- İnventar, son istifadə tarixi, aylıq büdcə, yemək planı, tətbiqdaxili xatırlatmalar.
+- Ay üzrə xərc analitikası, büdcə göstəricisi və təhlükəsiz CSV ixracı.
 
-- Shared household shopping list
-- Add, edit, complete, and remove shopping items
-- Realtime updates between household members
-- Email magic-link authentication
-- AZN-first data model
-- Foundation for barcode lookup, receipt OCR, and store price history
+## Development
 
-## Stack
+Use Node.js 22.18+ and npm. Install with `npm ci`. Copy `.env.example` to `.env.local` and supply only the Supabase URL and publishable key. Run `npm run dev` and visit localhost:3000.
 
-- Next.js App Router + TypeScript
-- Supabase Auth, Postgres, Realtime, and Row Level Security
-- Progressive Web App manifest and service worker
-- Plain CSS for a lightweight, mobile-first interface
+## Database setup / upgrade
 
-## Requirements
+For a **new** Supabase project, run `supabase/schema.sql` followed by **all** files in `supabase/migrations/` in filename order. Add `smart_market` (not `smart_market_private`) to the exposed schemas in Data API settings and configure allowed auth redirect URLs, including the GitHub Pages subpath if used.
 
-- Node.js 22+
-- npm
-- A Supabase project
+For an existing installation, back up the database, check which migrations are already present, and review/apply the new `202701020003_pro_integrity.sql` migration **before** deploying this frontend. It does not delete existing data; if legacy duplicate household/day lists exist, the migration stops rather than discarding them. The migration adds the atomic `save_receipt` RPC and reconciles missing schema definitions. Receipt and old shopping-list deletion use the existing cascading foreign keys in a single SQL statement. Do not deploy the new frontend before the RPC is available.
 
-## Setup
+Never expose a service-role or secret key. RLS stays enabled. Do not expose the private schema. Test with two separate households and with two members of one household before merging/deploying.
 
-1. Install dependencies:
+## Verification
 
-   ```bash
-   npm install
-   ```
+```sh
+npm ci
+npm test
+npm run typecheck
+npm run lint
+npm run build
+```
 
-2. Copy `.env.example` to `.env.local` and add your Supabase project URL and publishable key.
+The GitHub Actions deployment builds the static export with `NEXT_PUBLIC_BASE_PATH=/smart-market`. Price monitoring uses only the observations that household members recorded; it is not live retailer data or push notifications. OCR runs on-device with same-origin worker and bundled language models prepared during build, without a third-party model CDN dependency. OCR is assisted entry, not guaranteed accuracy: review names, quantities, and totals before saving. Manual expenses and receipts should not double count a purchase.
 
-3. In Supabase SQL Editor, review and run `supabase/schema.sql`.
+## Smoke test
 
-4. In Supabase Dashboard:
-   - Enable Email authentication.
-   - Add your local and deployed app URLs to Auth URL Configuration.
-   - Add `smart_market` to Supabase Dashboard → API → Exposed schemas, then save the API settings.
-   - Keep Row Level Security enabled. Never put a Supabase secret/service-role key in the browser.
-
-5. Start the app:
-
-   ```bash
-   npm run dev
-   ```
-
-6. Open http://localhost:3000.
-
-## Family setup
-
-The first signed-in user creates a household in the app. The owner can create a single-use invitation link from the shopping screen and send it to the second family member. The link expires after seven days; the invited person signs in with their own email and the invitation is accepted automatically. Only a hash of the invitation token is stored in the database.
-
-## Environment variables
-
-See `.env.example`. Only the Supabase project URL and publishable key belong in the browser environment.
-
-## Security notes
-
-- All household data is protected by Postgres RLS.
-- The browser only uses the publishable key.
-- Receipt images and OCR are not implemented in this MVP.
-- Price observations, product catalog, and barcode tables are schema foundations, not yet exposed in the UI.
-
-## Status
-
-Early MVP scaffold. Not production-ready until the SQL has been reviewed and tested against a real Supabase project, email authentication and redirect URLs have been configured, and the family invitation flow has been exercised with two separate accounts.
+1. Sign in with email and verify a new household creates today's list; add a weighted item with price and edit it.
+2. In a second family session verify updates, view history, and verify historic items cannot be changed.
+3. Save a receipt with at least one manual/OCR line; simulate a rejected row in a test database and verify no receipt remains. Delete a test receipt and verify its items cascade.
+4. Record two store prices and confirm the comparison and a target. Verify monthly totals and CSV with a December/January boundary.
+5. Test camera permission denial and closing the scanner; ensure typed fallback works.
+6. Check narrow mobile and desktop views, then verify deployed subpath invitation and sign-in redirects.

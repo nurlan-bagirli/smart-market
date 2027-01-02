@@ -4,6 +4,7 @@
 -- Review this script before running it in a Supabase project's SQL Editor.
 -- Safe to re-run for the initial MVP: tables, indexes and policies use IF NOT EXISTS / DROP POLICY guards.
 
+create schema if not exists smart_market;
 create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
 
@@ -377,7 +378,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   new_household_id uuid;
   current_user_id uuid := auth.uid();
