@@ -2,9 +2,9 @@
 
 Azərbaycan ailələri üçün ortaq alış-veriş, çek, qiymət və büdcə PWA-sı.
 
-- Günlük, ortaq siyahılar və tarixçə; məhsul adı, miqdar, vahid və qiymət.
+- Günlük, ortaq siyahılar və tarixçə; ağıllı mətn girişi (məsələn, `un 0,5 kq`, `un 0.5kg`, `çörək 1 ədəd`), məhsul adı, miqdar, vahid və qiymət.
 - E-poçt magic link, ailə seçimi, birdəfəlik dəvət və realtime sinxronizasiya.
-- Barkod kataloq axtarışı, mağaza qiymət tarixçəsi, müqayisə və qiymət hədəfləri.
+- Barkod kataloq axtarışı, mağaza qiymət tarixçəsi, müqayisə və qiymət hədəfləri. Hər siyahı sətrində ayrıca barkod/QR və qiymət etiketi OCR oxuyucusu; məbləğ yalnız istifadəçi təsdiqindən sonra yazılır.
 - Cihazda OCR, çəkili məhsullar, əl ilə düzəliş və atomik çek saxlanması.
 - İnventar, son istifadə tarixi, aylıq büdcə, yemək planı, tətbiqdaxili xatırlatmalar.
 - Ay üzrə xərc analitikası, büdcə göstəricisi və təhlükəsiz CSV ixracı.

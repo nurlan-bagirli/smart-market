@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseReceiptLines, validReceiptLine, monthBounds, csvCell, bakuDate} from '../src/lib/market.ts';
+import {parseReceiptLines, validReceiptLine, monthBounds, csvCell, bakuDate, parseShoppingEntry, parsePriceCandidates, parseQrPrice} from '../src/lib/market.ts';
 test('receipt parser handles decimal weights and ignores totals',()=>{
  const lines=parseReceiptLines('Pomidor (kq) 0,750 2,40 1,80\nSüd 2 1.25 2.50\nCəmi 2 1.25 2.50\nƏDV 1 0.10 0.10');
  assert.deepEqual(lines,[{raw_name:'Pomidor',quantity:0.75,unit_price:2.4,line_total:1.8},{raw_name:'Süd',quantity:2,unit_price:1.25,line_total:2.5}]);
@@ -22,3 +22,36 @@ test('CSV escapes quotes and formula injection',()=>{
 });
 
 test("Azerbaijan day boundary",()=>assert.equal(bakuDate(new Date("2027-01-01T21:00:00Z")),"2027-01-02"));
+
+test('shopping phrases accept dot or comma and Azerbaijani or international units',()=>{
+ for(const text of ['un 0.5kq','un 0,5kq','un 0.5 kg','un 0,5 KG','0,5 kq un']){
+  assert.deepEqual(parseShoppingEntry(text),{name:'un',quantity:0.5,unit:'kq',detected:true,valid:true});
+ }
+ assert.deepEqual(parseShoppingEntry('çörək 1 ədəd'),{name:'çörək',quantity:1,unit:'ədəd',detected:true,valid:true});
+ assert.deepEqual(parseShoppingEntry('süd 1,5 litr'),{name:'süd',quantity:1.5,unit:'litr',detected:true,valid:true});
+ assert.deepEqual(parseShoppingEntry('su 500ml'),{name:'su',quantity:500,unit:'ml',detected:true,valid:true});
+});
+test('shopping names with digits and bad quantities are handled safely',()=>{
+ assert.deepEqual(parseShoppingEntry('7UP'),{name:'7UP',quantity:1,unit:'ədəd',detected:false,valid:true});
+ assert.deepEqual(parseShoppingEntry('Süd 3.2%'),{name:'Süd 3.2%',quantity:1,unit:'ədəd',detected:false,valid:true});
+ assert.equal(parseShoppingEntry('un 0kg').valid,false);
+ assert.equal(parseShoppingEntry('un -1kg').valid,false);
+ assert.equal(parseShoppingEntry('un 0,0005kg').valid,false);
+ assert.equal(parseShoppingEntry('un 10000000kg').valid,false);
+});
+
+test('shelf OCR extracts candidate prices without mistaking a kilogram quantity',()=>{
+ const result=parsePriceCandidates('Çörək\n1,49 ₼\n0.50 kq\n13 rəqəm\nAZN 2.25');
+ assert.ok(result.some(x=>x.value===1.49));
+ assert.ok(result.some(x=>x.value===2.25));
+ assert.ok(!result.some(x=>x.value===0.50));
+ assert.equal(parsePriceCandidates('2 99 ₼').some(x=>x.value===2.99),true);
+});
+test('QR pricing requires explicit AZN price and never reads product codes as prices',()=>{
+ assert.equal(parseQrPrice('4761234567890'),null);
+ assert.equal(parseQrPrice('https://store.example/item/123?price=2.35&currency=AZN'),2.35);
+ assert.equal(parseQrPrice('https://store.example/item/123?price=2.35'),null);
+ assert.equal(parseQrPrice('{"unit_price":"1,45","currency":"AZN"}'),1.45);
+ assert.equal(parseQrPrice('qiymət: 1,25 ₼'),1.25);
+ assert.equal(parseQrPrice('{"total":20,"currency":"AZN"}'),null);
+});
