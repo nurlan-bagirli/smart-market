@@ -133,8 +133,24 @@ export default function ProductAddCapture({householdId,initialFile,onApply,onClo
               const extra=await read(enhance(0.28),PSM.SINGLE_BLOCK);
               text=[text,extra].filter(Boolean).join("\n");
             }
+            if(!active)return;
+            if(!parseProductLabel(text).prices.length){
+              await worker!.setParameters({tessedit_char_whitelist:"0123456789.,",tessedit_pageseg_mode:PSM.SINGLE_LINE});
+              // Scan overlapping price-sized regions; keep only explicit decimal amounts.
+              for(const [x,y,w,h] of [[0.48,0.52,0.49,0.40],[0.28,0.65,0.27,0.30],[0,0.50,1,0.50],[0,0,1,1]]){
+                if(!active)return;
+                const source=enhance(0);
+                const crop=document.createElement("canvas");
+                crop.width=Math.round(source.width*w);crop.height=Math.round(source.height*h);
+                const ctx=crop.getContext("2d")!;
+                ctx.drawImage(source,Math.round(source.width*x),Math.round(source.height*y),crop.width,crop.height,0,0,crop.width,crop.height);
+                const result=await worker!.recognize(crop);
+                const value=result.data.text.trim();
+                if(result.data.confidence>=45&&/^\d{1,6}[.,]\d{2}$/.test(value))text+="\n"+value;
+              }
+            }
           };
-          await Promise.race([passes(),new Promise<never>((_,reject)=>{deadline=setTimeout(()=>reject(Error("OCR vaxtı bitdi.")),90000);})]);
+          await Promise.race([passes(),new Promise<never>((_,reject)=>{deadline=setTimeout(()=>reject(Error("OCR vaxtı bitdi.")),120000);})]);
         }catch{ocrFailed=true;}
         finally{if(deadline)clearTimeout(deadline);if(worker){await worker.terminate().catch(()=>{});worker=null;}}
         if(!active)return;
